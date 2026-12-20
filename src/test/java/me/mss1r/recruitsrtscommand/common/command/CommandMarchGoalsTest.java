@@ -38,7 +38,7 @@ class CommandMarchGoalsTest {
             selector.tick();
             assertEquals("waypoint", navigation.get());
             assertEquals(1, combat.stops);
-            assertFalse(selector.getRunningGoals().anyMatch(goal -> goal.getGoal() == combat));
+            assertFalse(selector.getAvailableGoals().stream().anyMatch(goal -> goal.isRunning() && goal.getGoal() == combat));
 
             marching.set(false);
             move.enabled = false;

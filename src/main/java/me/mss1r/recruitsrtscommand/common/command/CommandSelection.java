@@ -7,11 +7,9 @@ import java.util.UUID;
 
 record CommandSelection(
         UUID selectionId,
-        UUID rootGroupId,
         UUID ownerId,
         ResourceLocation dimension,
         BlockPos anchor,
-        List<UUID> memberIds,
-        List<CommandUnitSnapshot> units
+        List<UUID> memberIds
 ) {
 }

@@ -17,21 +17,29 @@ import me.mss1r.recruitsrtscommand.common.command.CommandOrderRoute;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 public final class MapCommandClientState {
-    private static final Map<UUID, CommandGroupSnapshot> SNAPSHOTS = new LinkedHashMap<>();
+    private static List<CommandGroupSnapshot> snapshots = List.of();
+    private static Map<ResourceLocation, List<CommandGroupSnapshot>> groupsByWorld = Map.of();
+    private static Map<ResourceLocation, List<MapObjectSnapshot>> objectsByWorld = Map.of();
+    private static Map<ResourceLocation, List<CommandOrderRoute>> routesByWorld = Map.of();
+    private static final Map<ResourceLocation, SelectedTroops> troopsByWorld = new HashMap<>();
     private static final List<CommandOrderRoute> ROUTES = new ArrayList<>();
+    private static final List<CommandOrderRoute> VISIBLE_ROUTES = new ArrayList<>();
     private static final List<MapObjectSnapshot> OBJECTS = new ArrayList<>();
     private static final List<PendingRoute> PENDING = new ArrayList<>();
     private static final List<FireZone> FIRE_ZONES = new ArrayList<>();
+    private static final List<FireZone> VISIBLE_ZONES = Collections.unmodifiableList(FIRE_ZONES);
+    private static Set<UUID> selectedGunners;
     private static final long ORDER_ECHO_GRACE_MILLIS = 2_000L;
 
     private static boolean commandModeEnabled = false;
@@ -50,11 +58,12 @@ public final class MapCommandClientState {
 
     public static void updateSnapshots(List<CommandGroupSnapshot> snapshots, UUID localPlayerId) {
         snapshotRevision++;
-        SNAPSHOTS.clear();
+        MapCommandClientState.snapshots = List.copyOf(snapshots);
+        groupsByWorld = byWorld(snapshots, CommandGroupSnapshot::dimension);
+        troopsByWorld.clear();
         long now = System.currentTimeMillis();
         Set<UUID> seen = new LinkedHashSet<>();
         for (CommandGroupSnapshot snapshot : snapshots) {
-            SNAPSHOTS.put(snapshot.selectionId(), snapshot);
             seen.add(snapshot.selectionId());
             MapPositionSmoothing.observe(snapshot.selectionId(),
                     snapshot.anchor().getX(), snapshot.anchor().getZ(), now);
@@ -90,7 +99,7 @@ public final class MapCommandClientState {
                 anyGone = true;
             }
         }
-        if (anyGone) selectionId = UUID.randomUUID();
+        if (anyGone) selectionChanged();
 
         FIRE_ZONES.removeIf(zone -> Collections.disjoint(zone.members(), living));
 
@@ -117,27 +126,27 @@ public final class MapCommandClientState {
     }
 
     public static List<CommandGroupSnapshot> snapshotsForDimension(ResourceLocation dimension) {
-        List<CommandGroupSnapshot> result = new ArrayList<>();
-        for (CommandGroupSnapshot snapshot : SNAPSHOTS.values()) {
-            if (snapshot.dimension().equals(dimension)) result.add(snapshot);
-        }
-        return result;
+        return groupsByWorld.getOrDefault(dimension, List.of());
     }
 
-    public static List<CommandGroupSnapshot> selectedForDimensionSnapshots(Level level) {
-        if (level == null) return List.of();
-        List<CommandGroupSnapshot> result = new ArrayList<>();
-        ResourceLocation dimension = level.dimension().location();
-        for (CommandGroupSnapshot snapshot : SNAPSHOTS.values()) {
-            if (!snapshot.dimension().equals(dimension)) continue;
-            for (CommandUnitSnapshot unit : snapshot.units()) {
-                if (SELECTED_UNITS.contains(unit.unitId())) {
-                    result.add(snapshot);
-                    break;
-                }
-            }
-        }
-        return result;
+    private static <T> Map<ResourceLocation, List<T>> byWorld(List<T> entries, Function<T, ResourceLocation> dimension) {
+        if (entries.isEmpty()) return Map.of();
+        return entries.stream().collect(Collectors.groupingBy(dimension, Collectors.toUnmodifiableList()));
+    }
+
+    public static SelectedTroops troops(Level level) {
+        return level == null ? SelectedTroops.EMPTY : troopsIn(level.dimension().location());
+    }
+
+    static SelectedTroops troopsIn(ResourceLocation dimension) {
+        return troopsByWorld.computeIfAbsent(dimension, key ->
+                SelectedTroops.from(snapshotsForDimension(key), SELECTED_UNITS));
+    }
+
+    private static void selectionChanged() {
+        selectedGunners = null;
+        troopsByWorld.clear();
+        selectionId = UUID.randomUUID();
     }
 
     private static final List<Set<UUID>> CONTROL_GROUPS = new ArrayList<>(
@@ -199,28 +208,27 @@ public final class MapCommandClientState {
         }
         if (unitIds != null) SELECTED_UNITS.addAll(unitIds);
         if (objectIds != null) SELECTED_OBJECTS.addAll(objectIds);
-        selectionId = UUID.randomUUID();
+        selectionChanged();
         manualDeselect = SELECTED_UNITS.isEmpty() && SELECTED_OBJECTS.isEmpty();
     }
 
     public static void deselectObjects(Collection<UUID> objectIds) {
         SELECTED_OBJECTS.removeAll(objectIds);
-        selectionId = UUID.randomUUID();
+        selectionChanged();
         manualDeselect = SELECTED_UNITS.isEmpty() && SELECTED_OBJECTS.isEmpty();
     }
 
-    public static void clearObjectSelection() {
-        SELECTED_OBJECTS.clear();
-    }
-
-    public static List<UUID> selectedGunners() {
-        if (SELECTED_OBJECTS.isEmpty()) return selectedUnitList();
-
-        Set<UUID> gunners = new LinkedHashSet<>(SELECTED_UNITS);
-        for (MapObjectSnapshot object : OBJECTS) {
-            if (SELECTED_OBJECTS.contains(object.id())) gunners.addAll(object.crew());
+    public static Set<UUID> selectedGunners() {
+        if (selectedGunners == null) {
+            Set<UUID> members = new LinkedHashSet<>(SELECTED_UNITS);
+            if (!SELECTED_OBJECTS.isEmpty()) {
+                for (MapObjectSnapshot object : OBJECTS) {
+                    if (SELECTED_OBJECTS.contains(object.id())) members.addAll(object.crew());
+                }
+            }
+            selectedGunners = Collections.unmodifiableSet(members);
         }
-        return List.copyOf(gunners);
+        return selectedGunners;
     }
 
     public static UUID selectionId() {
@@ -235,7 +243,7 @@ public final class MapCommandClientState {
         if (type == null || type == CommandUnitType.ALL) return;
 
         Set<UUID> kept = new LinkedHashSet<>();
-        for (CommandGroupSnapshot snapshot : SNAPSHOTS.values()) {
+        for (CommandGroupSnapshot snapshot : snapshots) {
             for (CommandUnitSnapshot unit : snapshot.units()) {
                 if (unit.type() == type && SELECTED_UNITS.contains(unit.unitId())) {
                     kept.add(unit.unitId());
@@ -249,20 +257,20 @@ public final class MapCommandClientState {
         SELECTED_OBJECTS.clear();
         SELECTED_UNITS.clear();
         SELECTED_UNITS.addAll(kept);
-        selectionId = UUID.randomUUID();
+        selectionChanged();
         manualDeselect = false;
     }
 
     public static void deselectUnits(Collection<UUID> unitIds) {
         SELECTED_UNITS.removeAll(unitIds);
-        selectionId = UUID.randomUUID();
+        selectionChanged();
         manualDeselect = SELECTED_UNITS.isEmpty() && SELECTED_OBJECTS.isEmpty();
     }
 
     public static void clearSelection() {
         SELECTED_OBJECTS.clear();
         SELECTED_UNITS.clear();
-        selectionId = UUID.randomUUID();
+        selectionChanged();
         manualDeselect = true;
     }
 
@@ -280,7 +288,7 @@ public final class MapCommandClientState {
             return;
         }
 
-        Set<UUID> held = selectedSquadIds();
+        Set<UUID> held = troops(level).squads();
         int current = -1;
         for (int i = 0; i < own.size(); i++) {
             if (held.contains(own.get(i).selectionId())) {
@@ -332,18 +340,22 @@ public final class MapCommandClientState {
 
     public static void clear() {
         snapshotRevision++;
-        SNAPSHOTS.clear();
+        snapshots = List.of();
+        groupsByWorld = Map.of();
+        objectsByWorld = Map.of();
+        routesByWorld = Map.of();
         MapPositionSmoothing.clear();
         SELECTED_UNITS.clear();
         SELECTED_OBJECTS.clear();
         ROUTES.clear();
+        VISIBLE_ROUTES.clear();
         OBJECTS.clear();
         PENDING.clear();
         FIRE_ZONES.clear();
         MISSING_SYNCS.clear();
         Collections.fill(CONTROL_GROUPS, Set.of());
         Collections.fill(CONTROL_GROUP_OBJECTS, Set.of());
-        selectionId = UUID.randomUUID();
+        selectionChanged();
         commandModeEnabled = false;
         activeTool = MapCommandTool.MOVE;
         fireZoneShape = FireZoneShape.CIRCLE;
@@ -353,32 +365,68 @@ public final class MapCommandClientState {
     public static void rememberMoveOrder(BlockPos target, boolean append) {
         if (target == null || SELECTED_UNITS.isEmpty()) return;
 
-        List<UUID> men = List.copyOf(SELECTED_UNITS);
-        PendingRoute existing = null;
-        for (PendingRoute pending : PENDING) {
-            if (pending.route.members().equals(men)) {
-                existing = pending;
-                break;
+        Level level = Minecraft.getInstance().level;
+        if (level != null) previewMove(level.dimension().location(), target, append, System.currentTimeMillis());
+    }
+
+    static void previewMove(ResourceLocation dimension, BlockPos target, boolean append, long now) {
+        Set<UUID> remaining = new LinkedHashSet<>(SELECTED_UNITS);
+        BlockPos origin = troopsIn(dimension).center();
+        List<PendingRoute> next = new ArrayList<>();
+        if (append) {
+            // Different squads can share the next stop without sharing the road to it.
+            for (CommandOrderRoute route : VISIBLE_ROUTES) {
+                if (!dimension.equals(route.dimension()) || route.status().terminal() || route.waypoints().isEmpty()) continue;
+                List<UUID> members = route.members().stream().filter(remaining::contains).toList();
+                if (members.isEmpty()) continue;
+                var points = previewWaypoints(route.waypoints(), target, true);
+                if (points != route.waypoints()) {
+                    next.add(new PendingRoute(new CommandOrderRoute(members, dimension, route.origin(), points), now));
+                }
+                remaining.removeAll(members);
             }
         }
-        List<BlockPos> previous = existing == null ? List.of() : existing.route.waypoints();
-        List<BlockPos> waypoints = previewWaypoints(previous, target, append);
-        if (append && waypoints == previous) return;
+        if (!remaining.isEmpty()) {
+            next.add(new PendingRoute(new CommandOrderRoute(List.copyOf(remaining), dimension, origin,
+                    List.of(target.immutable())), now));
+        }
+        if (next.isEmpty()) return;
+        Set<UUID> changed = new LinkedHashSet<>();
+        for (PendingRoute pending : next) changed.addAll(pending.route.members());
+        replacePending(dimension, changed, next);
+    }
 
-        PENDING.remove(existing);
-        Minecraft minecraft = Minecraft.getInstance();
-        ResourceLocation dimension = minecraft.level == null
-                ? ResourceLocation.withDefaultNamespace("overworld")
-                : minecraft.level.dimension().location();
-        PENDING.add(new PendingRoute(
-                new CommandOrderRoute(men, dimension, selectedCenter(), waypoints),
-                System.currentTimeMillis()));
+    public static void cancelMovePreview() {
+        Level level = Minecraft.getInstance().level;
+        if (level != null && !PENDING.isEmpty()) {
+            replacePending(level.dimension().location(), SELECTED_UNITS, new ArrayList<>());
+        }
+    }
+
+    private static void replacePending(ResourceLocation dimension, Set<UUID> changed, List<PendingRoute> next) {
+        for (PendingRoute pending : PENDING) {
+            var rest = withoutMembers(pending.route, dimension, changed);
+            if (rest != null) next.add(new PendingRoute(rest, pending.createdAtMillis));
+        }
+        PENDING.clear();
+        PENDING.addAll(next);
+        rebuildRoutes();
+    }
+
+    private static CommandOrderRoute withoutMembers(CommandOrderRoute route, ResourceLocation dimension, Set<UUID> members) {
+        if (!route.dimension().equals(dimension) || Collections.disjoint(route.members(), members)) return route;
+        List<UUID> rest = route.members().stream().filter(id -> !members.contains(id)).toList();
+        return rest.isEmpty() ? null : new CommandOrderRoute(rest, dimension, route.origin(), route.waypoints(), route.status());
+    }
+
+    private static boolean sameColumn(BlockPos a, BlockPos b) {
+        return a.getX() == b.getX() && a.getZ() == b.getZ();
     }
 
     static List<BlockPos> previewWaypoints(List<BlockPos> previous, BlockPos target, boolean append) {
         if (!append) return List.of(target.immutable());
         if (previous.size() >= CommandLimits.MAX_WAYPOINTS
-                || !previous.isEmpty() && previous.get(previous.size() - 1).equals(target)) {
+                || !previous.isEmpty() && sameColumn(previous.get(previous.size() - 1), target)) {
             return previous;
         }
         List<BlockPos> next = new ArrayList<>(previous);
@@ -387,16 +435,38 @@ public final class MapCommandClientState {
     }
 
     public static void updateRoutes(List<CommandOrderRoute> routes) {
+        updateRoutes(routes, System.currentTimeMillis());
+    }
+
+    static void updateRoutes(List<CommandOrderRoute> routes, long now) {
         ROUTES.clear();
         if (routes != null) ROUTES.addAll(routes);
+        PENDING.removeIf(pending -> now - pending.createdAtMillis >= ORDER_ECHO_GRACE_MILLIS
+                || ROUTES.stream().anyMatch(pending::confirmedBy));
+        rebuildRoutes();
+    }
 
-        long now = System.currentTimeMillis();
-        PENDING.removeIf(pending -> now - pending.createdAtMillis > ORDER_ECHO_GRACE_MILLIS);
+    private static void rebuildRoutes() {
+        VISIBLE_ROUTES.clear();
+        Map<ResourceLocation, Set<UUID>> waiting = new HashMap<>();
+        for (PendingRoute pending : PENDING) {
+            var route = pending.route;
+            waiting.computeIfAbsent(route.dimension(), ignored -> new LinkedHashSet<>()).addAll(route.members());
+            VISIBLE_ROUTES.add(route);
+        }
+        for (CommandOrderRoute route : ROUTES) {
+            var members = waiting.get(route.dimension());
+            var visible = members == null ? route : withoutMembers(route, route.dimension(), members);
+            if (visible != null) VISIBLE_ROUTES.add(visible);
+        }
+        routesByWorld = byWorld(VISIBLE_ROUTES, CommandOrderRoute::dimension);
     }
 
     public static void updateObjects(List<MapObjectSnapshot> objects, UUID localPlayerId) {
+        selectedGunners = null;
         OBJECTS.clear();
         if (objects != null) OBJECTS.addAll(objects);
+        objectsByWorld = byWorld(OBJECTS, MapObjectSnapshot::dimension);
 
         Set<UUID> selectable = new LinkedHashSet<>();
         for (MapObjectSnapshot object : OBJECTS) {
@@ -405,7 +475,7 @@ public final class MapCommandClientState {
             }
         }
         if (SELECTED_OBJECTS.retainAll(selectable)) {
-            selectionId = UUID.randomUUID();
+            selectionChanged();
         }
     }
 
@@ -422,6 +492,7 @@ public final class MapCommandClientState {
                         : action);
             }
             OBJECTS.set(objectIndex, object.withActions(actions));
+            objectsByWorld = byWorld(OBJECTS, MapObjectSnapshot::dimension);
             return;
         }
     }
@@ -435,68 +506,35 @@ public final class MapCommandClientState {
 
     public static List<MapObjectSnapshot> objects(Level level) {
         if (level == null) return List.of();
-        ResourceLocation here = level.dimension().location();
-
-        List<MapObjectSnapshot> inWorld = new ArrayList<>();
-        for (MapObjectSnapshot object : OBJECTS) {
-            if (object.dimension().equals(here)) inWorld.add(object);
-        }
-        return inWorld;
+        return objectsByWorld.getOrDefault(level.dimension().location(), List.of());
     }
 
     public static List<CommandOrderRoute> routes(Level level) {
         if (level == null) return List.of();
-        ResourceLocation here = level.dimension().location();
+        return routesIn(level.dimension().location());
+    }
 
-        List<CommandOrderRoute> all = new ArrayList<>();
-        for (CommandOrderRoute route : ROUTES) {
-            if (route.dimension().equals(here)) all.add(route);
-        }
-        for (PendingRoute pending : PENDING) {
-            if (!pending.route.dimension().equals(here)) continue;
-            boolean covered = false;
-            for (CommandOrderRoute known : ROUTES) {
-                if (!known.status().terminal() && !Collections.disjoint(known.members(), pending.route.members())) {
-                    covered = true;
-                    break;
-                }
-            }
-            if (!covered) all.add(pending.route);
-        }
-        return all;
+    static List<CommandOrderRoute> routesIn(ResourceLocation dimension) {
+        return routesByWorld.getOrDefault(dimension, List.of());
     }
 
     private record PendingRoute(CommandOrderRoute route, long createdAtMillis) {
-    }
-
-    public static Set<UUID> selectedSquadIds() {
-        Set<UUID> squads = new LinkedHashSet<>();
-        for (CommandGroupSnapshot snapshot : SNAPSHOTS.values()) {
-            for (CommandUnitSnapshot unit : snapshot.units()) {
-                if (SELECTED_UNITS.contains(unit.unitId())) {
-                    squads.add(snapshot.selectionId());
-                    break;
-                }
+        boolean confirmedBy(CommandOrderRoute server) {
+            if (!route.dimension().equals(server.dimension()) || server.waypoints().isEmpty()) return false;
+            // A snapshot can cover the same recruits but still predate the last Shift-click.
+            // Compare map coordinates only: the server snaps clicks to the terrain.
+            var expected = route.waypoints();
+            var actual = server.waypoints();
+            int offset = expected.size() - actual.size();
+            if (offset < 0) return false;
+            // A -> B -> A cannot be confirmed by an old snapshot containing just A.
+            if (offset > 0 && sameColumn(actual.get(0), expected.get(0)) && !server.status().terminal()) return false;
+            for (int i = 0; i < actual.size(); i++) {
+                BlockPos a = actual.get(i), b = expected.get(i + offset);
+                if (!sameColumn(a, b)) return false;
             }
+            return new HashSet<>(server.members()).containsAll(route.members());
         }
-        return squads;
-    }
-
-    public static BlockPos selectedCenter() {
-        long x = 0L;
-        long y = 0L;
-        long z = 0L;
-        int count = 0;
-        for (CommandGroupSnapshot snapshot : SNAPSHOTS.values()) {
-            for (CommandUnitSnapshot unit : snapshot.units()) {
-                if (!SELECTED_UNITS.contains(unit.unitId())) continue;
-                x += unit.position().getX();
-                y += unit.position().getY();
-                z += unit.position().getZ();
-                count++;
-            }
-        }
-        return count == 0 ? null : new BlockPos((int) (x / count), (int) (y / count), (int) (z / count));
     }
 
     public static void rememberStrategicFireOrder(Collection<UUID> members, BlockPos target,
@@ -510,18 +548,20 @@ public final class MapCommandClientState {
     }
 
     public static void releaseFromZones(Collection<UUID> members) {
-        if (members == null || members.isEmpty()) return;
-        List<FireZone> kept = new ArrayList<>(FIRE_ZONES.size());
-        for (FireZone zone : FIRE_ZONES) {
+        if (members == null || members.isEmpty() || FIRE_ZONES.isEmpty()) return;
+        var zones = FIRE_ZONES.listIterator();
+        while (zones.hasNext()) {
+            FireZone zone = zones.next();
+            if (Collections.disjoint(zone.members(), members)) continue;
             Set<UUID> left = new LinkedHashSet<>(zone.members());
             left.removeAll(members);
-            if (!left.isEmpty()) {
-                kept.add(new FireZone(Set.copyOf(left), zone.target(), zone.radiusX(), zone.radiusZ(),
+            if (left.isEmpty()) {
+                zones.remove();
+            } else {
+                zones.set(new FireZone(Set.copyOf(left), zone.target(), zone.radiusX(), zone.radiusZ(),
                         zone.shape(), reachesCrew(left), zone.createdAtMillis()));
             }
         }
-        FIRE_ZONES.clear();
-        FIRE_ZONES.addAll(kept);
     }
 
     private static boolean reachesCrew(Set<UUID> members) {
@@ -534,7 +574,7 @@ public final class MapCommandClientState {
     }
 
     public static List<FireZone> fireZones() {
-        return Collections.unmodifiableList(FIRE_ZONES);
+        return VISIBLE_ZONES;
     }
 
     public record FireZone(Set<UUID> members, BlockPos target, int radiusX, int radiusZ,

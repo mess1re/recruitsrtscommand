@@ -4,10 +4,9 @@ import com.talhanation.recruits.client.ClientManager;
 import me.mss1r.recruitsrtscommand.api.WorldMapView;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandClientState;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandNetworkClient;
+import me.mss1r.recruitsrtscommand.client.command.SelectedTroops;
 import me.mss1r.recruitsrtscommand.client.command.SquadClusters;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandTool;
-import me.mss1r.recruitsrtscommand.common.command.CommandGroupSnapshot;
-import me.mss1r.recruitsrtscommand.common.command.CommandUnitSnapshot;
 import me.mss1r.recruitsrtscommand.common.command.CommandUnitType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -26,10 +25,21 @@ import static me.mss1r.recruitsrtscommand.client.gui.worldmap.command.MapCommand
 
 final class MapCommandBar {
     private WorldMapView view;
-    boolean showControls;
-    boolean formationOpen;
-    boolean aggroOpen;
     private final List<TypeSegment> typeSegments = new ArrayList<>();
+    boolean showControls;
+    enum Picker { NONE, FORMATION, AGGRO }
+
+    private Picker picker = Picker.NONE;
+
+    void togglePicker(Picker next) {
+        picker = picker == next ? Picker.NONE : next;
+    }
+
+    boolean closePicker() {
+        if (picker == Picker.NONE) return false;
+        picker = Picker.NONE;
+        return true;
+    }
     private static final int[] AGGRO_CYCLE = {3, 0, 1, 2};
 
     void setView(WorldMapView view) {
@@ -39,41 +49,29 @@ final class MapCommandBar {
     void reset() {
         view = null;
         showControls = false;
-        formationOpen = false;
-        aggroOpen = false;
+        closePicker();
         typeSegments.clear();
     }
 
-    void renderSelectedStatus(GuiGraphics graphics, Font font, List<CommandGroupSnapshot> selected) {
+    private static SelectedTroops troops() {
+        return MapCommandClientState.troops(Minecraft.getInstance().level);
+    }
+
+    void renderSelectedStatus(GuiGraphics graphics, Font font) {
         typeSegments.clear();
-        if (selected.isEmpty()) {
-            return;
-        }
+        SelectedTroops selected = troops();
+        int men = selected.size();
+        if (men == 0) return;
 
-        int men = 0;
-        int infantry = 0;
-        int ranged = 0;
-        int cavalry = 0;
-        for (CommandGroupSnapshot squad : selected) {
-            for (CommandUnitSnapshot unit : squad.units()) {
-                if (!MapCommandClientState.isUnitSelected(unit.unitId())) continue;
-                men++;
-                switch (unit.type()) {
-                    case RANGED -> ranged++;
-                    case CAVALRY -> cavalry++;
-                    default -> infantry++;
-                }
-            }
-        }
-        if (men == 0) {
-            return;
-        }
-
+        int infantry = selected.infantry();
+        int ranged = selected.ranged();
+        int cavalry = selected.cavalry();
+        int squads = selected.squads().size();
         int kinds = (infantry > 0 ? 1 : 0) + (ranged > 0 ? 1 : 0) + (cavalry > 0 ? 1 : 0);
 
         String headline = I18n.get(men == 1 ? "gui.recruitsrtscommand.status.man" : "gui.recruitsrtscommand.status.men", men)
-                + "   " + I18n.get(selected.size() == 1
-                        ? "gui.recruitsrtscommand.status.squad" : "gui.recruitsrtscommand.status.squads", selected.size());
+                + "   " + I18n.get(squads == 1
+                        ? "gui.recruitsrtscommand.status.squad" : "gui.recruitsrtscommand.status.squads", squads);
         graphics.drawString(font, headline, STATUS_X, STATUS_Y, 0xFFFFFF);
 
         int x = STATUS_X;
@@ -116,14 +114,12 @@ final class MapCommandBar {
     }
 
     void renderCommandBar(GuiGraphics graphics, Font font, int mouseX, int mouseY, String squadTooltip) {
-        boolean hasSelection = MapCommandClientState.hasSelection();
         int x = barLeft();
         int y = barTop();
         for (int index = 0; index < BAR_BUTTONS; index++) {
             int buttonX = x + index * (BUTTON_SIZE + BUTTON_GAP);
-            boolean enabled = !needsSelection(index) || hasSelection
-                    || (takesObjects(index) && MapCommandClientState.hasObjectSelection());
-            drawIconButton(graphics, buttonX, y, barIcon(index), null, barSelected(index), enabled,
+            boolean enabled = enabled(index);
+            drawIconButton(graphics, buttonX, y, barIcon(index), barSelected(index), enabled,
                     isOver(mouseX, mouseY, buttonX, y, BUTTON_SIZE, BUTTON_SIZE));
         }
 
@@ -138,9 +134,9 @@ final class MapCommandBar {
                 ? I18n.get(MapCommandClientState.tightFormation()
                         ? "gui.recruitsrtscommand.bar.tight.on"
                         : "gui.recruitsrtscommand.bar.tight.off")
-                : aggroOpen && aggroIndexAt(mouseX, mouseY) >= 0
+                : picker == Picker.AGGRO && aggroIndexAt(mouseX, mouseY) >= 0
                 ? aggroName(AGGRO_CYCLE[aggroIndexAt(mouseX, mouseY)])
-                : formationOpen && formationIndexAt(mouseX, mouseY) >= 0
+                : picker == Picker.FORMATION && formationIndexAt(mouseX, mouseY) >= 0
                 ? formationName(FORMATION_CYCLE[formationIndexAt(mouseX, mouseY)])
                 : barLabel(mouseX, mouseY);
         if (label == null && typeSegmentAt(mouseX, mouseY) != null) {
@@ -153,7 +149,7 @@ final class MapCommandBar {
     }
 
     void renderFormationPicker(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
-        if (!formationOpen) return;
+        if (picker != Picker.FORMATION) return;
 
         int current = Mth.clamp(ClientManager.formationSelection, 0, 8);
         int x = formationPickerLeft();
@@ -161,7 +157,7 @@ final class MapCommandBar {
         for (int index = 0; index < FORMATION_CYCLE.length; index++) {
             int formation = FORMATION_CYCLE[index];
             int buttonX = x + index * (BUTTON_SIZE + BUTTON_GAP);
-            drawIconButton(graphics, buttonX, y, iconForFormation(formation), null, formation == current,
+            drawIconButton(graphics, buttonX, y, iconForFormation(formation), formation == current,
                     true, isOver(mouseX, mouseY, buttonX, y, BUTTON_SIZE, BUTTON_SIZE));
         }
 
@@ -177,15 +173,15 @@ final class MapCommandBar {
     }
 
     void renderAggroPicker(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (!aggroOpen) return;
+        if (picker != Picker.AGGRO) return;
 
-        int current = selectedAggro();
+        int current = troops().aggro();
         int x = aggroPickerLeft();
         int y = formationPickerTop();
         for (int index = 0; index < AGGRO_CYCLE.length; index++) {
             int aggro = AGGRO_CYCLE[index];
             int buttonX = x + index * (BUTTON_SIZE + BUTTON_GAP);
-            drawIconButton(graphics, buttonX, y, iconForAggro(aggro), null, aggro == current,
+            drawIconButton(graphics, buttonX, y, iconForAggro(aggro), aggro == current,
                     true, isOver(mouseX, mouseY, buttonX, y, BUTTON_SIZE, BUTTON_SIZE));
         }
     }
@@ -197,7 +193,7 @@ final class MapCommandBar {
     }
 
     int aggroIndexAt(double mouseX, double mouseY) {
-        if (!aggroOpen) return -1;
+        if (picker != Picker.AGGRO) return -1;
         int x = aggroPickerLeft();
         int y = formationPickerTop();
         for (int index = 0; index < AGGRO_CYCLE.length; index++) {
@@ -230,7 +226,7 @@ final class MapCommandBar {
     }
 
     boolean isOverHold(double mouseX, double mouseY) {
-        return formationOpen
+        return picker == Picker.FORMATION
                 && isOver(mouseX, mouseY, holdButtonLeft(), formationPickerTop(), TIGHT_WIDTH, BUTTON_SIZE);
     }
 
@@ -240,12 +236,12 @@ final class MapCommandBar {
     }
 
     boolean isOverTight(double mouseX, double mouseY) {
-        return formationOpen
+        return picker == Picker.FORMATION
                 && isOver(mouseX, mouseY, tightButtonLeft(), formationPickerTop(), TIGHT_WIDTH, BUTTON_SIZE);
     }
 
     int formationIndexAt(double mouseX, double mouseY) {
-        if (!formationOpen) return -1;
+        if (picker != Picker.FORMATION) return -1;
         int x = formationPickerLeft();
         int y = formationPickerTop();
         for (int index = 0; index < FORMATION_CYCLE.length; index++) {
@@ -269,23 +265,22 @@ final class MapCommandBar {
             case BUTTON_FIRE_ZONE -> ICON_FIRE_ZONE;
             case BUTTON_HALT -> ICON_HOLD;
             case BUTTON_CEASE_FIRE -> ICON_CEASE_FIRE;
+            case BUTTON_FIRE_AT_WILL -> troops().firing() ? ICON_FIRE_AT_WILL : ICON_HOLD_FIRE;
             case BUTTON_FACE -> ICON_FACE;
             case BUTTON_PICK -> ICON_PICK;
-            case BUTTON_AGGRO -> iconForAggro(selectedAggro());
+            case BUTTON_AGGRO -> iconForAggro(troops().aggro());
             case BUTTON_SHIELDS -> ICON_SHIELDS;
             default -> ICON_FIRE_AT_WILL;
         };
     }
 
-    boolean needsSelection(int index) {
+    private boolean enabled(int index) {
         return switch (index) {
-            case BUTTON_FORMATION, BUTTON_FIRE_ZONE, BUTTON_FACE, BUTTON_PICK -> false;
-            default -> true;
+            case BUTTON_FORMATION, BUTTON_FIRE_ZONE, BUTTON_FACE, BUTTON_PICK -> true;
+            case BUTTON_HALT -> MapCommandClientState.hasAnything();
+            case BUTTON_CEASE_FIRE -> MapCommandClientState.hasSelection() || anyCrewInHand();
+            default -> MapCommandClientState.hasSelection();
         };
-    }
-
-    boolean takesObjects(int index) {
-        return index == BUTTON_HALT || index == BUTTON_CEASE_FIRE;
     }
 
     ResourceLocation iconForAggro(int aggro) {
@@ -311,9 +306,10 @@ final class MapCommandBar {
         return (index == BUTTON_FIRE_ZONE && tool == MapCommandTool.FIRE)
                 || (index == BUTTON_FACE && tool == MapCommandTool.FACE)
                 || (index == BUTTON_PICK && tool == MapCommandTool.PICK)
-                || (index == BUTTON_AGGRO && aggroOpen)
-                || (index == BUTTON_SHIELDS && selectedShields())
-                || (index == BUTTON_FIRE_AT_WILL && selectedFiring());
+                || (index == BUTTON_FORMATION && picker == Picker.FORMATION)
+                || (index == BUTTON_AGGRO && picker == Picker.AGGRO)
+                || (index == BUTTON_SHIELDS && troops().shields())
+                || (index == BUTTON_FIRE_AT_WILL && troops().firing());
     }
 
     String barLabel(double mouseX, double mouseY) {
@@ -326,7 +322,7 @@ final class MapCommandBar {
                             + MapCommandClientState.fireZoneShape().name().toLowerCase(java.util.Locale.ROOT)));
             case BUTTON_HALT -> I18n.get("gui.recruitsrtscommand.bar.halt");
             case BUTTON_CEASE_FIRE -> I18n.get("gui.recruitsrtscommand.bar.cease_fire");
-            case BUTTON_FIRE_AT_WILL -> I18n.get(selectedFiring()
+            case BUTTON_FIRE_AT_WILL -> I18n.get(troops().firing()
                     ? "gui.recruitsrtscommand.bar.fire_at_will.on"
                     : "gui.recruitsrtscommand.bar.fire_at_will.off");
             case BUTTON_FACE -> I18n.get("gui.recruitsrtscommand.bar.face");
@@ -334,10 +330,10 @@ final class MapCommandBar {
             case BUTTON_AGGRO -> I18n.get("gui.recruitsrtscommand.bar.aggro",
                     !MapCommandClientState.hasSelection()
                             ? I18n.get("gui.recruitsrtscommand.aggro.none")
-                            : selectedAggro() == SquadClusters.MIXED
+                            : troops().aggro() == SquadClusters.MIXED
                             ? I18n.get("gui.recruitsrtscommand.aggro.mixed")
-                            : aggroName(selectedAggro()));
-            case BUTTON_SHIELDS -> I18n.get(selectedShields()
+                            : aggroName(troops().aggro()));
+            case BUTTON_SHIELDS -> I18n.get(troops().shields()
                     ? "gui.recruitsrtscommand.bar.shields.on"
                     : "gui.recruitsrtscommand.bar.shields.off");
             default -> null;
@@ -356,7 +352,20 @@ final class MapCommandBar {
         return -1;
     }
 
-    boolean clickCommandBar(double mouseX, double mouseY) {
+    boolean contains(double x, double y) {
+        int barWidth = BAR_BUTTONS * (BUTTON_SIZE + BUTTON_GAP) - BUTTON_GAP;
+        if (isOver(x, y, barLeft(), barTop(), barWidth, BUTTON_SIZE) || typeSegmentAt(x, y) != null) return true;
+        return switch (picker) {
+            case NONE -> false;
+            case AGGRO -> isOver(x, y, aggroPickerLeft(), formationPickerTop(),
+                    AGGRO_CYCLE.length * (BUTTON_SIZE + BUTTON_GAP) - BUTTON_GAP, BUTTON_SIZE);
+            case FORMATION -> isOver(x, y, formationPickerLeft(), formationPickerTop(),
+                    holdButtonLeft() + TIGHT_WIDTH - formationPickerLeft(), BUTTON_SIZE);
+        };
+    }
+
+    boolean clickCommandBar(double mouseX, double mouseY, int button) {
+        if (button != 0) return contains(mouseX, mouseY);
         CommandUnitType kind = typeSegmentAt(mouseX, mouseY);
         if (kind != null) {
             MapCommandClientState.retainType(kind);
@@ -378,41 +387,38 @@ final class MapCommandBar {
                 MapCommandNetworkClient.behavior(MapCommandClientState.selectionId(),
                         MapCommandClientState.selectedUnitList(), AGGRO_CYCLE[aggroIndex], null, null);
             }
-            aggroOpen = false;
+            closePicker();
             return true;
         }
 
         int formationIndex = formationIndexAt(mouseX, mouseY);
         if (formationIndex >= 0) {
             ClientManager.formationSelection = FORMATION_CYCLE[formationIndex];
-            formationOpen = false;
+            closePicker();
             return true;
         }
 
         int index = barIndexAt(mouseX, mouseY);
         if (index < 0) {
-            formationOpen = false;
-            aggroOpen = false;
-            return false;
+            boolean onPanel = contains(mouseX, mouseY);
+            closePicker();
+            return onPanel;
         }
-        if (index != BUTTON_AGGRO) aggroOpen = false;
-        if (needsSelection(index) && !MapCommandClientState.hasSelection()
-                && !(takesObjects(index) && MapCommandClientState.hasObjectSelection())) {
-            return true;
-        }
+        if (!enabled(index)) return true;
+        if (index != BUTTON_FORMATION && index != BUTTON_AGGRO) closePicker();
 
         switch (index) {
-            case BUTTON_FORMATION -> formationOpen = !formationOpen;
+            case BUTTON_FORMATION -> togglePicker(Picker.FORMATION);
             case BUTTON_FIRE_ZONE -> toggleTool(MapCommandTool.FIRE);
             case BUTTON_FACE -> toggleTool(MapCommandTool.FACE);
             case BUTTON_PICK -> toggleTool(MapCommandTool.PICK);
             case BUTTON_HALT -> haltSelection();
             case BUTTON_CEASE_FIRE -> ceaseFire();
-            case BUTTON_AGGRO -> aggroOpen = !aggroOpen;
+            case BUTTON_AGGRO -> togglePicker(Picker.AGGRO);
             case BUTTON_SHIELDS -> MapCommandNetworkClient.behavior(MapCommandClientState.selectionId(),
-                    MapCommandClientState.selectedUnitList(), null, null, null, !selectedShields());
+                    MapCommandClientState.selectedUnitList(), null, null, null, !troops().shields());
             case BUTTON_FIRE_AT_WILL -> MapCommandNetworkClient.behavior(MapCommandClientState.selectionId(),
-                    MapCommandClientState.selectedUnitList(), null, !selectedFiring(), null);
+                    MapCommandClientState.selectedUnitList(), null, !troops().firing(), null);
             default -> {
                 return true;
             }
@@ -443,7 +449,10 @@ final class MapCommandBar {
             keyWidth = Math.max(keyWidth, font.width(entry[0]));
         }
         int x = 10;
-        int y = view.screenHeight() - entries.length * 10 - 18;
+        int y = Math.max(4, formationPickerTop() - entries.length * 10 - 6);
+        int width = 0;
+        for (String[] entry : entries) width = Math.max(width, font.width(entry[1]));
+        graphics.fill(x - 4, y - 4, x + keyWidth + width + 12, y + entries.length * 10 + 3, 0xD010141B);
         for (int index = 0; index < entries.length; index++) {
             int lineY = y + index * 10;
             graphics.drawString(font, entries[index][0], x, lineY, 0xFFE6C56A);

@@ -1,0 +1,24 @@
+mod.id = "recruitsrtscommand"
+mod.name = "Recruits RTS Command"
+mod.version = "0.1.0-beta.4"
+mod.group = "me.mss1r.recruitsrtscommand"
+mod.authors = "mss1r"
+mod.license = "LGPL-3.0-only"
+mod.description = "Adds RTS group selection and map orders to the Villager Recruits tactical map."
+deps.recruits_range = "[1.15.2,)"
+
+["1.20.1"]
+mod.java = 17
+mod.pack = 15
+deps.loader = "1.20.1-47.4.10"
+deps.architectury = "9.2.14"
+deps.recruits = "2zXpVxK4"
+deps.aircraft = "aDUlOdzA"
+deps.aircraft_compat = "8119155"
+
+["1.21.1"]
+mod.java = 21
+mod.pack = 34
+deps.loader = "21.1.248"
+deps.architectury = "13.0.11"
+deps.recruits = "IYZdzeH9"

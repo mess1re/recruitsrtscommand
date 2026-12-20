@@ -2,6 +2,7 @@ package me.mss1r.recruitsrtscommand.common.command;
 
 import com.talhanation.recruits.CommandEvents;
 import com.talhanation.recruits.entities.AbstractRecruitEntity;
+import com.talhanation.recruits.entities.CaptainEntity;
 import com.talhanation.recruits.util.FormationUtils;
 import com.talhanation.recruits.util.RecruitCommanderUtil;
 import me.mss1r.recruitsrtscommand.config.RecruitsRTSCommandServerConfig;
@@ -43,8 +44,7 @@ final class CommandOrderRuntime {
     }
 
     void pursue(ServerPlayer player, CommandSelection selection, UUID targetSquad, UUID targetObject) {
-        ActiveOrder chase = new ActiveOrder(player.getUUID(), selection.rootGroupId(),
-                selection.memberIds(), selection.dimension());
+        ActiveOrder chase = new ActiveOrder(player.getUUID(), selection.memberIds(), selection.dimension());
         chase.pursuing = targetSquad;
         chase.pursuingObject = targetObject;
         chase.status = CommandOrderStatus.PURSUING;
@@ -74,7 +74,8 @@ final class CommandOrderRuntime {
                     ? List.of()
                     : resolveMembers(level, order.memberIds, order.ownerId);
             BlockPos origin = walking.isEmpty() ? null : BlockPos.containing(centerOf(walking));
-            routes.add(new CommandOrderRoute(new ArrayList<>(order.memberIds), order.dimension,
+            List<UUID> markers = order.ship == null ? List.copyOf(order.memberIds) : List.of(order.ship);
+            routes.add(new CommandOrderRoute(markers, order.dimension,
                     origin, order.waypoints.snapshot(), order.status));
         }
         return routes;
@@ -97,32 +98,39 @@ final class CommandOrderRuntime {
         ServerLevel level = serverLevel(player.serverLevel().getServer(), selection.dimension());
         if (level == null || !level.getWorldBorder().isWithinBounds(target)) return;
 
-        BlockPos surface = FormationUtils.getPositionOrSurface(level, target);
         if (append) {
-            appendMoveOrder(player, selection, surface, formation, tight, holdFormation);
+            appendMoveOrder(player, selection, target, formation, tight, holdFormation);
             return;
         }
 
         detachMembersFromOrders(player.getUUID(), selection.dimension(), selection.memberIds());
         OrderKey key = unusedOrderKey(selection.selectionId(), selection.dimension());
-        ActiveOrder order = new ActiveOrder(
-                player.getUUID(), selection.rootGroupId(), selection.memberIds(), selection.dimension());
+        ActiveOrder order = new ActiveOrder(player.getUUID(), selection.memberIds(), selection.dimension());
+        order.appendMove(target, formation, tight, holdFormation);
         orders.put(key, order);
-        order.ownerId = player.getUUID();
-        order.rootGroupId = selection.rootGroupId();
-        order.dimension = selection.dimension();
-        order.memberIds.clear();
-        order.memberIds.addAll(selection.memberIds());
-        order.formation = Mth.clamp(formation, 0, 8);
-        order.tight = tight;
-        order.holdFormation = holdFormation;
-
-        order.waypoints.clear();
-        order.resetIssueState();
-        order.waypoints.append(surface);
     }
 
-    private void appendMoveOrder(ServerPlayer player, CommandSelection selection, BlockPos surface,
+    void sail(CommandSelection crew, BlockPos target, boolean append) {
+        UUID ship = crew.selectionId();
+        var iterator = orders.values().iterator();
+        while (iterator.hasNext()) {
+            ActiveOrder order = iterator.next();
+            if (!ship.equals(order.ship) || !order.dimension.equals(crew.dimension())) continue;
+            if (append && !order.status.terminal() && order.ownerId.equals(crew.ownerId())
+                    && order.memberIds.containsAll(crew.memberIds())) {
+                order.waypoints.append(target);
+                return;
+            }
+            iterator.remove();
+        }
+        detachMembersFromOrders(crew.ownerId(), crew.dimension(), crew.memberIds());
+        ActiveOrder order = new ActiveOrder(crew.ownerId(), crew.memberIds(), crew.dimension());
+        order.ship = ship;
+        order.waypoints.append(target);
+        orders.put(unusedOrderKey(ship, crew.dimension()), order);
+    }
+
+    private void appendMoveOrder(ServerPlayer player, CommandSelection selection, BlockPos target,
                                  int formation, boolean tight, boolean holdFormation) {
         Set<UUID> remaining = new LinkedHashSet<>(selection.memberIds());
         List<Map.Entry<OrderKey, ActiveOrder>> existing = new ArrayList<>(orders.entrySet());
@@ -131,7 +139,7 @@ final class CommandOrderRuntime {
             ActiveOrder current = entry.getValue();
             if (!player.getUUID().equals(current.ownerId)
                     || !selection.dimension().equals(entry.getKey().dimension)
-                    || current.pursuing != null || current.pursuingObject != null
+                    || current.ship != null || current.pursuing != null || current.pursuingObject != null
                     || current.waypoints.isEmpty() || current.status.terminal()) {
                 continue;
             }
@@ -148,9 +156,7 @@ final class CommandOrderRuntime {
                 appended = current.copyMarchFor(selectedHere);
                 orders.put(new OrderKey(UUID.randomUUID(), selection.dimension()), appended);
             }
-            configureMoveOrder(appended, player.getUUID(), selection.rootGroupId(),
-                    selection.dimension(), formation, tight, holdFormation);
-            appendWaypoint(appended, surface);
+            appended.appendMove(target, formation, tight, holdFormation);
             remaining.removeAll(selectedHere);
         }
 
@@ -158,7 +164,7 @@ final class CommandOrderRuntime {
             ActiveOrder current = entry.getValue();
             if (!player.getUUID().equals(current.ownerId)
                     || !selection.dimension().equals(entry.getKey().dimension)
-                    || current.pursuing == null && current.pursuingObject == null && !current.status.terminal()) {
+                    || current.ship == null && current.pursuing == null && current.pursuingObject == null && !current.status.terminal()) {
                 continue;
             }
             current.memberIds.removeAll(selection.memberIds());
@@ -166,32 +172,10 @@ final class CommandOrderRuntime {
         }
 
         if (!remaining.isEmpty()) {
-            ActiveOrder order = new ActiveOrder(player.getUUID(), selection.rootGroupId(),
-                    List.copyOf(remaining), selection.dimension());
-            configureMoveOrder(order, player.getUUID(), selection.rootGroupId(),
-                    selection.dimension(), formation, tight, holdFormation);
-            appendWaypoint(order, surface);
+            ActiveOrder order = new ActiveOrder(player.getUUID(), remaining, selection.dimension());
+            order.appendMove(target, formation, tight, holdFormation);
             orders.put(unusedOrderKey(selection.selectionId(), selection.dimension()), order);
         }
-    }
-
-    private static void configureMoveOrder(ActiveOrder order, UUID ownerId, UUID rootGroupId,
-                                           ResourceLocation dimension, int formation,
-                                           boolean tight, boolean holdFormation) {
-        order.ownerId = ownerId;
-        order.rootGroupId = rootGroupId;
-        order.dimension = dimension;
-        int nextFormation = Mth.clamp(formation, 0, 8);
-        if (order.formation != nextFormation || order.tight != tight || order.holdFormation != holdFormation) {
-            order.resetIssueState();
-        }
-        order.formation = nextFormation;
-        order.tight = tight;
-        order.holdFormation = holdFormation;
-    }
-
-    private static void appendWaypoint(ActiveOrder order, BlockPos surface) {
-        order.waypoints.append(surface);
     }
 
     void tick(MinecraftServer server) {
@@ -216,6 +200,10 @@ final class CommandOrderRuntime {
 
         List<AbstractRecruitEntity> recruits = resolveMembers(level, order.memberIds, order.ownerId);
         if (recruits.isEmpty()) return true;
+        if (order.ship != null && (!(recruits.get(0) instanceof CaptainEntity captain)
+                || !SmallShipsOrders.checkHelm(captain, order.ship, order.issuedWaypoint))) {
+            return true;
+        }
         if (order.status.terminal()) return level.getGameTime() >= order.expiresAt;
 
         if (order.pursuing != null || order.pursuingObject != null) {
@@ -224,6 +212,10 @@ final class CommandOrderRuntime {
 
         if (order.waypoints.isEmpty()) return true;
         if (!continueInCombat && recruits.stream().anyMatch(CommandUnits::isInCombat)) {
+            if (order.ship != null) {
+                halt(recruits);
+                return true;
+            }
             for (AbstractRecruitEntity recruit : recruits) {
                 recruit.setShouldMovePos(false);
                 recruit.clearMovePos();
@@ -245,7 +237,12 @@ final class CommandOrderRuntime {
         }
 
         order.ticksSinceIssue++;
-        BlockPos surface = FormationUtils.getPositionOrSurface(level, target);
+        BlockPos surface = order.issuedWaypoint;
+        if (order.ship != null) {
+            if (!order.commandIssued) surface = SmallShipsOrders.waypoint(level, (CaptainEntity) recruits.get(0), target);
+        } else if (!order.commandIssued || order.ticksSinceIssue % repathInterval == 0) {
+            surface = mapTarget(level, target);
+        }
         boolean newWaypoint = !order.commandIssued || !Objects.equals(order.issuedWaypoint, surface);
         if (newWaypoint) issueMove(owner, level, recruits, order, surface, true);
 
@@ -256,7 +253,7 @@ final class CommandOrderRuntime {
             return false;
         }
         boolean retry = order.progress.shouldRetry();
-        boolean dueForRepath = order.formation <= 0 && !order.progress.stalled()
+        boolean dueForRepath = order.ship == null && order.formation <= 0 && !order.progress.stalled()
                 && order.ticksSinceIssue >= repathInterval;
         if (!newWaypoint && (retry || dueForRepath)) {
             issueMove(owner, level, recruits, order, surface, false);
@@ -264,8 +261,10 @@ final class CommandOrderRuntime {
         }
         order.status = order.progress.stalled() ? CommandOrderStatus.REPATHING : CommandOrderStatus.MOVING;
 
-        for (AbstractRecruitEntity recruit : recruits) {
-            marching.claim(recruit.getUUID(), order.ownerId, order.dimension);
+        if (order.ship == null) {
+            for (AbstractRecruitEntity recruit : recruits) {
+                marching.claim(recruit.getUUID(), order.ownerId, order.dimension);
+            }
         }
 
         return false;
@@ -316,6 +315,10 @@ final class CommandOrderRuntime {
     private boolean hasArrived(ActiveOrder order, List<AbstractRecruitEntity> recruits,
                                BlockPos target, double arrivalDistance) {
         if (!order.commandIssued) return false;
+        if (order.ship != null) {
+            var captain = recruits.get(0);
+            return SmallShipsOrders.reached(captain.getX(), captain.getZ(), target);
+        }
         if (order.formation > 0 && order.ticksSinceIssue < FORMATION_SETTLE_TICKS) return false;
 
         return CommandMarchProgress.enoughArrived(recruits, recruit -> order.formation > 0
@@ -333,21 +336,25 @@ final class CommandOrderRuntime {
 
     private void issueMove(ServerPlayer owner, ServerLevel level, List<AbstractRecruitEntity> recruits,
                            ActiveOrder order, BlockPos surface, boolean newWaypoint) {
-        for (AbstractRecruitEntity recruit : recruits) {
-            CommandMarchGoals.install(recruit.goalSelector, () -> recruit.isAlive()
-                    && marching.contains(recruit.getUUID(), recruit.getOwnerUUID(),
-                    recruit.level().dimension().location()));
-        }
         if (newWaypoint) {
-            standDown(recruits);
+            standDown(owner, recruits);
             RecruitCommanderUtil.setRecruitsClearTargets(recruits);
-            order.facingYaw = facingYaw(centerOf(recruits), Vec3.atCenterOf(surface), order.facingYaw);
         }
 
-        if (order.formation > 0) {
-            applyFormationFacing(owner, order, recruits, Vec3.atCenterOf(surface));
+        if (order.ship != null) {
+            SmallShipsOrders.sailTo((CaptainEntity) recruits.get(0), surface);
         } else {
-            RecruitCommanderUtil.setRecruitsMove(recruits, surface);
+            for (AbstractRecruitEntity recruit : recruits) {
+                CommandMarchGoals.install(recruit.goalSelector, () -> recruit.isAlive()
+                        && marching.contains(recruit.getUUID(), recruit.getOwnerUUID(),
+                        recruit.level().dimension().location()));
+            }
+            if (order.formation > 0) {
+                if (newWaypoint) order.facingYaw = facingYaw(centerOf(recruits), Vec3.atCenterOf(surface), order.facingYaw);
+                applyFormationFacing(owner, order, recruits, Vec3.atCenterOf(surface));
+            } else {
+                RecruitCommanderUtil.setRecruitsMove(recruits, surface);
+            }
         }
 
         order.commandIssued = true;
@@ -371,7 +378,7 @@ final class CommandOrderRuntime {
     }
 
     void detachMembersFromOrders(UUID ownerId, ResourceLocation dimension,
-                                         Collection<UUID> members) {
+                                 Collection<UUID> members) {
         marching.remove(ownerId, dimension, members);
         Set<UUID> affected = members instanceof Set<UUID> set ? set : new HashSet<>(members);
         var iterator = orders.entrySet().iterator();
@@ -379,8 +386,7 @@ final class CommandOrderRuntime {
             Map.Entry<OrderKey, ActiveOrder> entry = iterator.next();
             ActiveOrder order = entry.getValue();
             if (!Objects.equals(ownerId, order.ownerId)
-                    || !Objects.equals(dimension, entry.getKey().dimension)
-                    || !intersects(order.memberIds, affected)) {
+                    || !Objects.equals(dimension, entry.getKey().dimension)) {
                 continue;
             }
             order.memberIds.removeAll(affected);
@@ -422,22 +428,12 @@ final class CommandOrderRuntime {
         order.expiresAt = level.getGameTime() + (status == CommandOrderStatus.ARRIVED ? 100 : 400);
     }
 
-    private static boolean intersects(Iterable<UUID> left, Iterable<UUID> right) {
-        Set<UUID> leftSet = new HashSet<>();
-        for (UUID id : left) leftSet.add(id);
-        for (UUID id : right) {
-            if (leftSet.contains(id)) return true;
-        }
-        return false;
-    }
-
     private record OrderKey(UUID selectionId, ResourceLocation dimension) {
     }
 
     private static final class ActiveOrder {
-        private UUID ownerId;
-        private UUID rootGroupId;
-        private ResourceLocation dimension;
+        private final UUID ownerId;
+        private final ResourceLocation dimension;
         private final Set<UUID> memberIds = new LinkedHashSet<>();
         private final CommandRouteQueue waypoints = new CommandRouteQueue();
         private boolean commandIssued;
@@ -445,6 +441,7 @@ final class CommandOrderRuntime {
         private int ticksSinceIssue;
         private int formation;
         private float facingYaw;
+        private UUID ship;
         private UUID pursuing;
         private UUID pursuingObject;
         private boolean tight;
@@ -453,15 +450,25 @@ final class CommandOrderRuntime {
         private CommandOrderStatus status = CommandOrderStatus.MOVING;
         private long expiresAt;
 
-        private ActiveOrder(UUID ownerId, UUID rootGroupId, List<UUID> members, ResourceLocation dimension) {
+        private ActiveOrder(UUID ownerId, Collection<UUID> members, ResourceLocation dimension) {
             this.ownerId = ownerId;
-            this.rootGroupId = rootGroupId;
             this.dimension = dimension;
             this.memberIds.addAll(members);
         }
 
+        private void appendMove(BlockPos target, int formation, boolean tight, boolean holdFormation) {
+            int nextFormation = Mth.clamp(formation, 0, 8);
+            if (this.formation != nextFormation || this.tight != tight || this.holdFormation != holdFormation) {
+                resetIssueState();
+            }
+            this.formation = nextFormation;
+            this.tight = tight;
+            this.holdFormation = holdFormation;
+            waypoints.append(target);
+        }
+
         private ActiveOrder copyMarchFor(Collection<UUID> members) {
-            ActiveOrder copy = new ActiveOrder(ownerId, rootGroupId, List.copyOf(members), dimension);
+            ActiveOrder copy = new ActiveOrder(ownerId, members, dimension);
             copy.waypoints.copyFrom(waypoints);
             copy.formation = formation;
             copy.facingYaw = facingYaw;

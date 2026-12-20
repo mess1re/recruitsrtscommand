@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Pseudo
 @Mixin(targets = "com.talhanation.recruits.client.gui.worldmap.WorldMapScreen")
 public abstract class WorldMapScreenMixin {
-    @Inject(method = {"render", "m_88315_"}, at = @At("TAIL"), remap = false)
+    @Inject(method = "render", at = @At("TAIL"))
     private void recruitsrtscommand$renderOverlays(GuiGraphics graphics, int mouseX, int mouseY,
                                                    float partialTicks, CallbackInfo ci) {
         WorldMapView view = recruitsrtscommand$view();
@@ -27,7 +27,7 @@ public abstract class WorldMapScreenMixin {
         }
     }
 
-    @Inject(method = {"mouseClicked", "m_6375_"}, at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void recruitsrtscommand$mouseClicked(double mouseX, double mouseY, int button,
                                                  CallbackInfoReturnable<Boolean> cir) {
         WorldMapView view = recruitsrtscommand$view();
@@ -39,7 +39,7 @@ public abstract class WorldMapScreenMixin {
         }
     }
 
-    @Inject(method = {"mouseReleased", "m_6348_"}, at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
     private void recruitsrtscommand$mouseReleased(double mouseX, double mouseY, int button,
                                                   CallbackInfoReturnable<Boolean> cir) {
         WorldMapView view = recruitsrtscommand$view();
@@ -51,7 +51,7 @@ public abstract class WorldMapScreenMixin {
         }
     }
 
-    @Inject(method = {"mouseDragged", "m_7979_"}, at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true)
     private void recruitsrtscommand$mouseDragged(double mouseX, double mouseY, int button,
                                                  double dragX, double dragY,
                                                  CallbackInfoReturnable<Boolean> cir) {
@@ -64,8 +64,12 @@ public abstract class WorldMapScreenMixin {
         }
     }
 
-    @Inject(method = {"mouseScrolled", "m_6050_"}, at = @At("HEAD"), cancellable = true, remap = false)
-    private void recruitsrtscommand$mouseScrolled(double mouseX, double mouseY, double scrollY,
+    @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
+    private void recruitsrtscommand$mouseScrolled(double mouseX, double mouseY,
+                                                  //? if >=1.21 {
+                                                  /*double scrollX,
+                                                  *///?}
+                                                  double scrollY,
                                                   CallbackInfoReturnable<Boolean> cir) {
         WorldMapView view = recruitsrtscommand$view();
         for (WorldMapOverlay overlay : WorldMapOverlayRegistry.overlays()) {
@@ -76,7 +80,7 @@ public abstract class WorldMapScreenMixin {
         }
     }
 
-    @Inject(method = {"mouseMoved", "m_94757_"}, at = @At("TAIL"), remap = false)
+    @Inject(method = "mouseMoved", at = @At("TAIL"))
     private void recruitsrtscommand$mouseMoved(double mouseX, double mouseY, CallbackInfo ci) {
         WorldMapView view = recruitsrtscommand$view();
         for (WorldMapOverlay overlay : WorldMapOverlayRegistry.overlays()) {
@@ -84,7 +88,7 @@ public abstract class WorldMapScreenMixin {
         }
     }
 
-    @Inject(method = {"keyPressed", "m_7933_"}, at = @At("HEAD"), cancellable = true, remap = false)
+    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
     private void recruitsrtscommand$keyPressed(int keyCode, int scanCode, int modifiers,
                                                CallbackInfoReturnable<Boolean> cir) {
         WorldMapView view = recruitsrtscommand$view();

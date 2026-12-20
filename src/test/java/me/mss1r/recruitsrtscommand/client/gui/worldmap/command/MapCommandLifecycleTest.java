@@ -3,14 +3,10 @@ package me.mss1r.recruitsrtscommand.client.gui.worldmap.command;
 import me.mss1r.recruitsrtscommand.api.FireZoneShape;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandClientState;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandTool;
-import me.mss1r.recruitsrtscommand.common.command.CommandGroupSnapshot;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,14 +21,13 @@ class MapCommandLifecycleTest {
         MapCommandClientState.clear();
         MapCommandClientState.setActiveTool(MapCommandTool.FIRE);
         var zones = new MapCommandFireZones(new MapCommandGeometry());
-        var group = new CommandGroupSnapshot(UUID.randomUUID(), UUID.randomUUID(), BlockPos.ZERO,
-                ResourceLocation.withDefaultNamespace("overworld"), List.of());
-        assertTrue(zones.begin(10, 20, List.of(group)));
+        assertFalse(zones.begin(10, 20, false));
+        assertTrue(zones.begin(10, 20, true));
         assertTrue(zones.drag(30, 40, 1));
         assertTrue(zones.cancelGesture());
         assertFalse(zones.release(30, 40, 1));
         assertFalse(zones.cancelGesture());
-        assertTrue(zones.begin(10, 20, List.of(group)));
+        assertTrue(zones.begin(10, 20, true));
         zones.reset();
         assertFalse(zones.release(30, 40, 1));
     }
@@ -40,12 +35,14 @@ class MapCommandLifecycleTest {
     @Test
     void resettingBarClosesPickersAndHelp() {
         MapCommandBar bar = new MapCommandBar();
-        bar.formationOpen = true;
-        bar.aggroOpen = true;
+        bar.togglePicker(MapCommandBar.Picker.FORMATION);
+        bar.togglePicker(MapCommandBar.Picker.AGGRO);
+        assertTrue(bar.closePicker());
+        assertFalse(bar.closePicker());
+        bar.togglePicker(MapCommandBar.Picker.FORMATION);
         bar.showControls = true;
         bar.reset();
-        assertFalse(bar.formationOpen);
-        assertFalse(bar.aggroOpen);
+        assertFalse(bar.closePicker());
         assertFalse(bar.showControls);
     }
 

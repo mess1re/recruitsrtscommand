@@ -5,8 +5,6 @@ import me.mss1r.recruitsrtscommand.client.command.MapCommandClientState;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandNetworkClient;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandTool;
 import me.mss1r.recruitsrtscommand.client.render.MapRenderUtil;
-import me.mss1r.recruitsrtscommand.common.command.CommandGroupSnapshot;
-import me.mss1r.recruitsrtscommand.common.command.CommandUnitType;
 import me.mss1r.recruitsrtscommand.api.FireZoneShape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -16,7 +14,6 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -62,7 +59,7 @@ final class MapCommandFireZones {
         return active;
     }
 
-    boolean begin(double mouseX, double mouseY, List<CommandGroupSnapshot> selected) {
+    boolean begin(double mouseX, double mouseY, boolean hasTroops) {
         MapCommandClientState.FireZone existing = zoneAt(mouseX, mouseY);
         if (existing != null) {
             movingZone = existing;
@@ -76,7 +73,7 @@ final class MapCommandFireZones {
 
         // A fire zone goes to the selected engines' crews too, so it must not turn into a drive order.
         if (MapCommandClientState.activeTool() == MapCommandTool.FIRE
-                && (!selected.isEmpty() || MapCommandClientState.hasObjectSelection())) {
+                && (hasTroops || MapCommandClientState.hasObjectSelection())) {
             drawingZone = true;
             zoneCenterX = mouseX;
             zoneCenterY = mouseY;
@@ -155,7 +152,7 @@ final class MapCommandFireZones {
     void issueZoneOrder() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
-        List<UUID> gunners = MapCommandClientState.selectedGunners();
+        Set<UUID> gunners = MapCommandClientState.selectedGunners();
         if (gunners.isEmpty()) return;
 
         int[] reach = zoneReachBlocks();
@@ -163,7 +160,7 @@ final class MapCommandFireZones {
             return;
         }
         MapCommandNetworkClient.strategicFire(MapCommandClientState.selectionId(),
-                gunners, view.screenToWorld(zoneCenterX, zoneCenterY),
+                List.copyOf(gunners), view.screenToWorld(zoneCenterX, zoneCenterY),
                 reach[0], reach[1], MapCommandClientState.fireZoneShape());
     }
 
@@ -188,7 +185,8 @@ final class MapCommandFireZones {
     }
 
     void renderFireZones(GuiGraphics graphics) {
-        Set<UUID> selection = new HashSet<>(MapCommandClientState.selectedGunners());
+        if (MapCommandClientState.fireZones().isEmpty()) return;
+        Set<UUID> selection = MapCommandClientState.selectedGunners();
         for (MapCommandClientState.FireZone zone : MapCommandClientState.fireZones()) {
             if (movingZone == zone) continue;
             geometry.drawFireZoneRing(graphics,
@@ -205,7 +203,7 @@ final class MapCommandFireZones {
         String hint;
         if (!MapCommandClientState.hasSelection() && !MapCommandClientState.hasObjectSelection()) {
             hint = I18n.get("gui.recruitsrtscommand.zone.select_first");
-        } else if (countArchersSelected() == 0 && !anyCrewInHand()) {
+        } else if (MapCommandClientState.troops(Minecraft.getInstance().level).shooters() == 0 && !anyCrewInHand()) {
             hint = I18n.get("gui.recruitsrtscommand.zone.no_bows");
         } else {
             return;
@@ -226,7 +224,6 @@ final class MapCommandFireZones {
         if (!drawingZone) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
-        List<CommandGroupSnapshot> selected = MapCommandClientState.selectedForDimensionSnapshots(minecraft.level);
         if (MapCommandClientState.selectedGunners().isEmpty()) return;
 
         int[] reach = zoneReachBlocks();
@@ -246,13 +243,9 @@ final class MapCommandFireZones {
         graphics.drawString(font, reachText, 0, 0, 0xFFFFC9C0, false);
         graphics.pose().popPose();
 
-        int archers = 0;
-        for (CommandGroupSnapshot squad : selected) {
-            archers += squad.countOf(CommandUnitType.RANGED);
-        }
-        archers = Math.min(archers, ORDER_PREVIEW_LIMIT);
-        for (int index = 0; index < archers; index++) {
-            double spread = Math.sqrt((index + 0.5D) / archers);
+        int shooters = Math.min(MapCommandClientState.troops(minecraft.level).shooters(), ORDER_PREVIEW_LIMIT);
+        for (int index = 0; index < shooters; index++) {
+            double spread = Math.sqrt((index + 0.5D) / shooters);
             double angle = index * 2.39996322972865332D;
             double unitX = Math.cos(angle) * spread;
             double unitZ = Math.sin(angle) * spread;

@@ -25,7 +25,6 @@ import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -95,7 +94,7 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
         if (minecraft.level == null) return;
 
         List<CommandGroupSnapshot> snapshots = MapCommandClientState.snapshotsForDimension(minecraft.level);
-        Set<UUID> selectedIds = selectedIds(minecraft.level);
+        Set<UUID> selectedIds = MapCommandClientState.troops(minecraft.level).squads();
         units.refreshClusters(snapshots);
         SquadClusters.Cluster hovered = units.findClusterAtScreen(mouseX, mouseY);
 
@@ -135,7 +134,7 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
             return;
         }
 
-        bar.renderSelectedStatus(graphics, font, currentSelections());
+        bar.renderSelectedStatus(graphics, font);
         menus.renderPendingOrderHint(graphics, font, bar.barTop());
         zones.renderFireZoneHint(graphics, font, bar.barTop());
         bar.renderCommandBar(graphics, font, mouseX, mouseY,
@@ -150,7 +149,7 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
     public boolean mouseClicked(double mouseX, double mouseY, int button, WorldMapView view) {
         bindView(view);
         if (isOver(mouseX, mouseY, toggleLeft(), TOGGLE_Y, TOGGLE_W, TOGGLE_H)) {
-            if (MapCommandNetworkClient.available()) {
+            if (button == 0 && MapCommandNetworkClient.available()) {
                 MapCommandClientState.toggleCommandMode();
                 if (MapCommandClientState.isCommandModeEnabled()) MapCommandNetworkClient.requestSync();
                 else reset();
@@ -162,13 +161,12 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
 
         if (menus.clickOpenMenu(mouseX, mouseY, button)) return true;
 
-        if (button == 0 && bar.clickCommandBar(mouseX, mouseY)) return true;
+        if (bar.clickCommandBar(mouseX, mouseY, button)) return true;
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) return true;
 
         SquadClusters.Cluster hit = units.findClusterAtScreen(mouseX, mouseY);
-        List<CommandGroupSnapshot> selected = MapCommandClientState.selectedForDimensionSnapshots(minecraft.level);
         UUID localPlayerId = minecraft.player.getUUID();
 
         if (button == 0) {
@@ -236,7 +234,18 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
 
         if (hit != null) return true;
 
-        if (zones.begin(mouseX, mouseY, selected)) return true;
+        boolean hasTroops = MapCommandClientState.troops(minecraft.level).size() > 0;
+        if (zones.begin(mouseX, mouseY, hasTroops)) return true;
+
+        if (MapCommandClientState.activeTool() == MapCommandTool.FACE) {
+            if (hasTroops) {
+                MapCommandNetworkClient.face(MapCommandClientState.selectionId(),
+                        MapCommandClientState.selectedUnitList(), screenToWorld(mouseX, mouseY),
+                        Mth.clamp(ClientManager.formationSelection, 0, 8),
+                        MapCommandClientState.tightFormation(), MapCommandClientState.holdFormation());
+            }
+            return true;
+        }
 
         if (MapCommandClientState.hasObjectSelection()) {
             BlockPos target = screenToWorld(mouseX, mouseY);
@@ -249,20 +258,9 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
                             queued != null ? queued : machine.orderAction(MapOrder.MOVE), target);
                 }
             }
-            if (selected.isEmpty()) return true;
         }
 
-        if (selected.isEmpty()) return true;
-
-        if (MapCommandClientState.activeTool() == MapCommandTool.FACE) {
-            MapCommandNetworkClient.face(MapCommandClientState.selectionId(),
-                    MapCommandClientState.selectedUnitList(), screenToWorld(mouseX, mouseY),
-                    Mth.clamp(ClientManager.formationSelection, 0, 8),
-                    MapCommandClientState.tightFormation(), MapCommandClientState.holdFormation());
-            return true;
-        }
-
-        issueMoveOrder(mouseX, mouseY);
+        if (hasTroops) issueMoveOrder(mouseX, mouseY);
         return true;
     }
 
@@ -304,10 +302,7 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
         bindView(view);
         return selectingSquads
                 || isOver(mouseX, mouseY, toggleLeft(), TOGGLE_Y, TOGGLE_W, TOGGLE_H)
-                || (MapCommandClientState.isCommandModeEnabled()
-                    && (bar.barIndexAt(mouseX, mouseY) >= 0 || bar.formationIndexAt(mouseX, mouseY) >= 0
-                            || bar.aggroIndexAt(mouseX, mouseY) >= 0
-                        || bar.isOverTight(mouseX, mouseY) || bar.isOverHold(mouseX, mouseY)));
+                || (MapCommandClientState.isCommandModeEnabled() && bar.contains(mouseX, mouseY));
     }
 
     @Override
@@ -317,7 +312,6 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
 
         Minecraft minecraft = Minecraft.getInstance();
         UUID localPlayerId = minecraft.player == null ? null : minecraft.player.getUUID();
-        List<CommandGroupSnapshot> selected = currentSelections();
 
         if (keyCode >= GLFW.GLFW_KEY_1 && keyCode <= GLFW.GLFW_KEY_9) {
             int slot = keyCode - GLFW.GLFW_KEY_1;
@@ -378,27 +372,24 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
             }
             case GLFW.GLFW_KEY_ESCAPE -> {
                 if (menus.escape() || zones.cancelGesture()) return true;
-                if (bar.aggroOpen) {
-                    bar.aggroOpen = false;
+                if (bar.closePicker()) return true;
+                if (bar.showControls) {
+                    bar.showControls = false;
                     return true;
                 }
-                if (bar.formationOpen) {
-                    bar.formationOpen = false;
-                    return true;
-                }
-                if (MapCommandClientState.hasSelection()) {
+                if (MapCommandClientState.hasAnything()) {
                     MapCommandClientState.clearSelection();
                     return true;
                 }
             }
             case GLFW.GLFW_KEY_H -> {
-                if (!selected.isEmpty()) {
+                if (MapCommandClientState.hasAnything()) {
                     haltSelection();
                     return true;
                 }
             }
             case GLFW.GLFW_KEY_K -> {
-                if (!selected.isEmpty()) {
+                if (MapCommandClientState.hasAnything()) {
                     ceaseFire();
                     return true;
                 }
@@ -414,7 +405,7 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
 
             boolean selected = false;
             for (UUID member : route.members()) {
-                if (MapCommandClientState.isUnitSelected(member)) {
+                if (MapCommandClientState.isUnitSelected(member) || MapCommandClientState.isObjectSelected(member)) {
                     selected = true;
                     break;
                 }
@@ -633,14 +624,6 @@ public final class WorldMapCommandOverlay implements WorldMapOverlay {
         MapRenderUtil.fill(graphics, left, bottom - 1.0D, right, bottom, 0xC08CCBFF);
         MapRenderUtil.fill(graphics, left, top, left + 1.0D, bottom, 0xC08CCBFF);
         MapRenderUtil.fill(graphics, right - 1.0D, top, right, bottom, 0xC08CCBFF);
-    }
-
-    private Set<UUID> selectedIds(net.minecraft.world.level.Level level) {
-        Set<UUID> result = new HashSet<>();
-        for (CommandGroupSnapshot snapshot : MapCommandClientState.selectedForDimensionSnapshots(level)) {
-            result.add(snapshot.selectionId());
-        }
-        return result;
     }
 
     private boolean isKeyDown(int keyCode) {

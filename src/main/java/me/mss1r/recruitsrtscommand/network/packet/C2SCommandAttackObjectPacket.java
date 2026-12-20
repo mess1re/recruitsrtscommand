@@ -3,10 +3,8 @@ package me.mss1r.recruitsrtscommand.network.packet;
 import me.mss1r.recruitsrtscommand.common.command.MapCommandOrderService;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
-import java.util.function.Supplier;
 
 public record C2SCommandAttackObjectPacket(UUID attackerSelectionId, java.util.List<UUID> attackers,
                                            UUID objectId) {
@@ -21,15 +19,8 @@ public record C2SCommandAttackObjectPacket(UUID attackerSelectionId, java.util.L
         buf.writeUUID(packet.objectId);
     }
 
-    public static void handle(C2SCommandAttackObjectPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                MapCommandOrderService.INSTANCE.submitAttackObjectOrder(
-                        player, packet.attackerSelectionId, packet.attackers, packet.objectId);
-            }
-        });
-        context.setPacketHandled(true);
+    public static void handle(C2SCommandAttackObjectPacket packet, ServerPlayer player) {
+        MapCommandOrderService.INSTANCE.submitAttackObjectOrder(
+                player, packet.attackerSelectionId, packet.attackers, packet.objectId);
     }
 }

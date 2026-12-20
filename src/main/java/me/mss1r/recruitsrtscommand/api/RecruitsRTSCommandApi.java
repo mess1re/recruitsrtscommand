@@ -1,5 +1,7 @@
 package me.mss1r.recruitsrtscommand.api;
 
+import com.talhanation.recruits.entities.AbstractRecruitEntity;
+import me.mss1r.recruitsrtscommand.api.MapOrderListener.AreaFire;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -26,6 +28,21 @@ public final class RecruitsRTSCommandApi {
     /** Registers a listener for orders that other mods may handle. */
     public static void registerOrderListener(MapOrderListener listener) {
         if (listener != null) ORDER_LISTENERS.add(listener);
+    }
+
+    public static AreaFire areaFireFor(AbstractRecruitEntity recruit) {
+        AreaFire result = AreaFire.NONE;
+        for (MapOrderListener listener : ORDER_LISTENERS) {
+            try {
+                AreaFire mode = listener.areaFireFor(recruit);
+                // A pilot can carry a ranged weapon too. Never issue both orders.
+                if (mode == AreaFire.CUSTOM) return mode;
+                if (mode == AreaFire.RECRUIT) result = mode;
+            } catch (RuntimeException failure) {
+                RTSCommandApiLog.listenerFailed(listener, failure);
+            }
+        }
+        return result;
     }
 
     public static void areaFireOrdered(ServerPlayer commander, List<UUID> members, BlockPos center,

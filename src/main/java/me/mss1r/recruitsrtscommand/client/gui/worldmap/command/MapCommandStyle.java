@@ -1,7 +1,8 @@
 package me.mss1r.recruitsrtscommand.client.gui.worldmap.command;
 
-import net.minecraft.resources.ResourceLocation;
+import me.mss1r.recruitsrtscommand.RecruitsRTSCommand;
 import me.mss1r.recruitsrtscommand.common.command.CommandLimits;
+import net.minecraft.resources.ResourceLocation;
 
 final class MapCommandStyle {
     private MapCommandStyle() {
@@ -30,8 +31,6 @@ final class MapCommandStyle {
     static final int SIEGE_ZONE_COLOR = 0xE8FFA83A;
     static final int SELECTED_COLOR = 0xFFFFFFFF;
     static final int MARKER_SELECTED_COLOR = 0xFF4FA3FF;
-    static final int HUD_ICON_SIZE = 21;
-    static final int TEXTURE_ICON_SIZE = 21;
     static final int ORDER_PREVIEW_LIMIT = 60;
     static final int MARKER_ICON = 21;
     static final double OBJECT_ICON_FLOOR = 3.5D;
@@ -57,19 +56,31 @@ final class MapCommandStyle {
     static final int BAR_BUTTONS = 9;
     static final int[] FORMATION_CYCLE = {7, 4, 2, 5, 1, 3, 6, 8, 0};
 
-    static final ResourceLocation ICON_FORMATION_NONE = recruitsIcon("textures/gui/image/none.png");
-    static final ResourceLocation ICON_FORMATION_LINE = recruitsIcon("textures/gui/image/line.png");
-    static final ResourceLocation ICON_FORMATION_SQUARE = recruitsIcon("textures/gui/image/square.png");
-    static final ResourceLocation ICON_FORMATION_TRIANGLE = recruitsIcon("textures/gui/image/triangle.png");
-    static final ResourceLocation ICON_FORMATION_HCIRCLE = recruitsIcon("textures/gui/image/hcircle.png");
-    static final ResourceLocation ICON_FORMATION_HSQUARE = recruitsIcon("textures/gui/image/hsquare.png");
-    static final ResourceLocation ICON_FORMATION_VFORM = recruitsIcon("textures/gui/image/vform.png");
-    static final ResourceLocation ICON_FORMATION_CIRCLE = recruitsIcon("textures/gui/image/circle.png");
-    static final ResourceLocation ICON_FORMATION_MOVEMENT = recruitsIcon("textures/gui/image/movement.png");
-    static final ResourceLocation ICON_FIRE_ZONE = recruitsIcon("textures/gui/image/group/3arrow.png");
-    static final ResourceLocation ICON_FIRE_AT_WILL = recruitsIcon("textures/gui/image/group/bow.png");
-    static final ResourceLocation ICON_FACE = recruitsIcon("textures/gui/image/group/arrow.png");
-    static final ResourceLocation ICON_PICK = recruitsIcon("textures/gui/image/group/spyglass.png");
+    static final ResourceLocation ICON_FORMATION_NONE = formationIcon("none");
+    static final ResourceLocation ICON_FORMATION_LINE = formationIcon("line");
+    static final ResourceLocation ICON_FORMATION_SQUARE = formationIcon("square");
+    static final ResourceLocation ICON_FORMATION_TRIANGLE = formationIcon("triangle");
+    static final ResourceLocation ICON_FORMATION_HCIRCLE = formationIcon("hcircle");
+    static final ResourceLocation ICON_FORMATION_HSQUARE = formationIcon("hsquare");
+    static final ResourceLocation ICON_FORMATION_VFORM = formationIcon("vform");
+    static final ResourceLocation ICON_FORMATION_CIRCLE = formationIcon("circle");
+    static final ResourceLocation ICON_FORMATION_MOVEMENT = formationIcon("movement");
+    static final ResourceLocation ICON_FIRE_ZONE = icon("fire_zone");
+    static final ResourceLocation ICON_FIRE_AT_WILL = icon("fire_at_will");
+    static final ResourceLocation ICON_HOLD_FIRE = icon("hold_fire");
+    static final ResourceLocation ICON_FACE = icon("face");
+    static final ResourceLocation ICON_PICK = icon("pick");
+    static final ResourceLocation ICON_CEASE_FIRE = icon("cease_fire_zone");
+    static final ResourceLocation ICON_AGGRO_NEUTRAL = icon("neutral");
+    static final ResourceLocation ICON_AGGRO_AGGRESSIVE = icon("aggressive");
+    static final ResourceLocation ICON_AGGRO_RAID = icon("raid");
+    static final ResourceLocation ICON_AGGRO_PASSIVE = icon("passive");
+    static final ResourceLocation ICON_SHIELDS = icon("shields");
+    static final ResourceLocation ICON_HOLD = icon("hold_position");
+    static final ResourceLocation ICON_INFANTRY = icon("group/infantry");
+    static final ResourceLocation ICON_RANGED = icon("group/ranged");
+    static final ResourceLocation ICON_CAVALRY = icon("group/cavalry");
+
     static final int ENEMY_MENU_LINE = 9;
     static final int ENEMY_MENU_ROW = 13;
     static final int ENEMY_MENU_HINT_LINES = 2;
@@ -87,23 +98,12 @@ final class MapCommandStyle {
     static final int MENU_LABEL = 0xFFB8B8B8;
     static final int MENU_VALUE = 0xFFFFFFFF;
     static final int MENU_TEXT_OFF = 0xFF777777;
-    static final ResourceLocation ICON_CEASE_FIRE = recruitsIcon("textures/gui/image/none.png");
-    static final ResourceLocation ICON_AGGRO_NEUTRAL = recruitsIcon("textures/gui/image/neutral.png");
-    static final ResourceLocation ICON_AGGRO_AGGRESSIVE = recruitsIcon("textures/gui/image/enemy.png");
-    static final ResourceLocation ICON_AGGRO_RAID = recruitsIcon("textures/gui/image/group/axe.png");
-    static final ResourceLocation ICON_AGGRO_PASSIVE = recruitsIcon("textures/gui/image/ally.png");
-    static final ResourceLocation ICON_SHIELDS = recruitsIcon("textures/gui/image/group/shield.png");
-    static final ResourceLocation ICON_HOLD = ownIcon("textures/gui/hold_position.png");
-    static final ResourceLocation ICON_INFANTRY = recruitsIcon("textures/gui/image/group/sword.png");
-    static final ResourceLocation ICON_RANGED = recruitsIcon("textures/gui/image/group/bow.png");
-    static final ResourceLocation ICON_CAVALRY = recruitsIcon("textures/gui/image/group/horse.png");
 
-    private static ResourceLocation recruitsIcon(String path) {
-        return ResourceLocation.fromNamespaceAndPath("recruits", path);
+    private static ResourceLocation formationIcon(String name) {
+        return ResourceLocation.fromNamespaceAndPath("recruits", "textures/gui/image/" + name + ".png");
     }
 
-    private static ResourceLocation ownIcon(String path) {
-        return ResourceLocation.fromNamespaceAndPath("recruitsrtscommand", path);
+    private static ResourceLocation icon(String name) {
+        return ResourceLocation.fromNamespaceAndPath(RecruitsRTSCommand.MOD_ID, "textures/gui/" + name + ".png");
     }
-
 }

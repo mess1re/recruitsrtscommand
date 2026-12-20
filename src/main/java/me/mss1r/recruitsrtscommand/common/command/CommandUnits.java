@@ -4,13 +4,16 @@ import com.talhanation.recruits.entities.AbstractRecruitEntity;
 import com.talhanation.recruits.entities.IStrategicFire;
 import com.talhanation.recruits.entities.IRangedRecruit;
 import com.talhanation.recruits.entities.NomadEntity;
+import com.talhanation.recruits.util.FormationUtils;
 import com.talhanation.recruits.world.RecruitsGroup;
+import me.mss1r.recruitsrtscommand.api.RecruitsRTSCommandApi;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -57,6 +60,12 @@ final class CommandUnits {
         return entities;
     }
 
+    static BlockPos mapTarget(ServerLevel level, BlockPos target) {
+        // Map clicks can be outside the loaded area. Recheck the height as the squad approaches.
+        if (level.getChunkSource().getChunkNow(target.getX() >> 4, target.getZ() >> 4) == null) return target;
+        return FormationUtils.getPositionOrSurface(level, target);
+    }
+
     static BlockPos anchorOf(List<AbstractRecruitEntity> recruits) {
         Vec3 center = centerOf(recruits);
         return BlockPos.containing(center);
@@ -96,7 +105,8 @@ final class CommandUnits {
         return (double) (dx * dx + dz * dz);
     }
 
-    static void standDown(List<AbstractRecruitEntity> recruits) {
+    static void standDown(ServerPlayer commander, List<AbstractRecruitEntity> recruits) {
+        RecruitsRTSCommandApi.areaFireCleared(commander, recruits.stream().map(Entity::getUUID).toList());
         for (AbstractRecruitEntity recruit : recruits) {
             if (recruit instanceof IStrategicFire strategicFire) {
                 strategicFire.setShouldStrategicFire(false);

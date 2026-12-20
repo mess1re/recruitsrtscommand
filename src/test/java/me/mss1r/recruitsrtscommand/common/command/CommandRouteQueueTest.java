@@ -7,6 +7,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CommandRouteQueueTest {
     @Test
+    void captainStopRadius() {
+        var port = new BlockPos(-40, 62, -15);
+        assertTrue(SmallShipsOrders.reached(-30, -12, port));
+        assertFalse(SmallShipsOrders.reached(-30, -11, port));
+        assertTrue(SmallShipsOrders.reached(-50, -18, port.above(8)));
+    }
+
+    @Test
     void limitsLengthWithoutDiscardingExistingWaypoints() {
         CommandRouteQueue queue = new CommandRouteQueue();
         for (int i = 0; i < CommandLimits.MAX_WAYPOINTS; i++) {

@@ -1,5 +1,6 @@
 package me.mss1r.recruitsrtscommand.client.gui.worldmap.command;
 
+import me.mss1r.recruitsrtscommand.api.MapIcon;
 import me.mss1r.recruitsrtscommand.api.WorldMapView;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandClientState;
 import me.mss1r.recruitsrtscommand.client.render.MapRenderUtil;
@@ -7,6 +8,8 @@ import me.mss1r.recruitsrtscommand.api.MapObjectSnapshot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 
@@ -112,7 +115,7 @@ final class MapCommandObjects {
         return base * Math.max(0.25F, object.icon().scale());
     }
 
-    void drawObjectIcon(GuiGraphics graphics, me.mss1r.recruitsrtscommand.api.MapIcon icon,
+    void drawObjectIcon(GuiGraphics graphics, MapIcon icon,
                                 double left, double top, double size) {
         if (icon.isItem()) {
             drawItemIcon(graphics, icon, left, top, size);
@@ -126,17 +129,18 @@ final class MapCommandObjects {
         units.drawBanner(graphics, icon.texture(), left, top, size);
     }
 
-    void drawItemIcon(GuiGraphics graphics, me.mss1r.recruitsrtscommand.api.MapIcon icon,
+    void drawItemIcon(GuiGraphics graphics, MapIcon icon,
                               double left, double top, double size) {
-        net.minecraft.world.item.Item item =
-                net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(icon.item());
+        var level = Minecraft.getInstance().level;
+        if (level == null) return;
+        var item = level.registryAccess().registryOrThrow(Registries.ITEM).getOptional(icon.item()).orElse(null);
         if (item == null) return;
 
         double factor = size / 16.0D;
         graphics.pose().pushPose();
         graphics.pose().translate(left, top, 0.0D);
         graphics.pose().scale((float) factor, (float) factor, 1.0F);
-        graphics.renderFakeItem(new net.minecraft.world.item.ItemStack(item), 0, 0);
+        graphics.renderFakeItem(new ItemStack(item), 0, 0);
         graphics.pose().popPose();
     }
 

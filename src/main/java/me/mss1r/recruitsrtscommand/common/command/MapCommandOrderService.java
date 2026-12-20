@@ -2,14 +2,15 @@ package me.mss1r.recruitsrtscommand.common.command;
 
 import com.talhanation.recruits.CommandEvents;
 import com.talhanation.recruits.entities.AbstractRecruitEntity;
+import com.talhanation.recruits.entities.CaptainEntity;
 import com.talhanation.recruits.entities.IStrategicFire;
 import com.talhanation.recruits.entities.NomadEntity;
-import com.talhanation.recruits.util.FormationUtils;
 import com.talhanation.recruits.util.RecruitCommanderUtil;
 import me.mss1r.recruitsrtscommand.api.FireZoneShape;
 import me.mss1r.recruitsrtscommand.api.MapObjectAction;
 import me.mss1r.recruitsrtscommand.api.MapObjectSnapshot;
 import me.mss1r.recruitsrtscommand.api.MapOrder;
+import me.mss1r.recruitsrtscommand.api.MapOrderListener.AreaFire;
 import me.mss1r.recruitsrtscommand.api.RecruitsRTSCommandApi;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -55,6 +56,16 @@ public final class MapCommandOrderService {
     public void submitMoveOrder(ServerPlayer player, UUID selectionId, List<UUID> members, BlockPos target,
                                 boolean append, int formation, boolean tight, boolean holdFormation) {
         orders.submitMoveOrder(player, selectionId, members, target, append, formation, tight, holdFormation);
+    }
+
+    void submitShipOrder(ServerPlayer player, UUID ship, CaptainEntity captain, BlockPos target, boolean append) {
+        CommandSelection crew = snapshots.resolveClientSelection(player, ship, List.of(captain.getUUID()));
+        if (crew == null || !snapshots.canCommand(player, crew)) return;
+        if (target == null) {
+            submitBehaviorOrder(player, ship, crew.memberIds(), null, null, 2);
+        } else if (player.serverLevel().getWorldBorder().isWithinBounds(target)) {
+            orders.sail(crew, target.atY(0), append);
+        }
     }
 
     public void tick(MinecraftServer server) {
@@ -150,7 +161,7 @@ public final class MapCommandOrderService {
         if (targets.isEmpty()) return;
 
         orders.detachMembersFromOrders(player.getUUID(), attacker.dimension(), attacker.memberIds());
-        standDown(attackers);
+        standDown(player, attackers);
 
         applyAttack(level, attackers, targets);
 
@@ -182,7 +193,7 @@ public final class MapCommandOrderService {
         if (!attackers.get(0).canAttack(victim)) return;
 
         orders.detachMembersFromOrders(player.getUUID(), attacker.dimension(), attacker.memberIds());
-        standDown(attackers);
+        standDown(player, attackers);
         applyAttack(level, attackers, List.of(victim));
 
         orders.pursue(player, attacker, null, objectId);
@@ -235,19 +246,20 @@ public final class MapCommandOrderService {
         if (level == null || !level.getWorldBorder().isWithinBounds(target)) return;
 
         orders.detachMembersFromOrders(player.getUUID(), selection.dimension(), selection.memberIds());
-        BlockPos surfaceTarget = FormationUtils.getPositionOrSurface(level, target);
+        BlockPos surfaceTarget = mapTarget(level, target);
         List<AbstractRecruitEntity> recruits = resolveMembers(level, selection.memberIds(), selection.ownerId());
-        List<AbstractRecruitEntity> archers = new ArrayList<>(recruits);
-        archers.sort(Comparator.comparing(recruit -> recruit.getUUID().toString()));
+        recruits.removeIf(recruit -> RecruitsRTSCommandApi.areaFireFor(recruit) == AreaFire.CUSTOM);
+        recruits.sort(Comparator.comparing(AbstractRecruitEntity::getUUID));
         FireZoneShape shape = FireZoneShape.fromOrdinal(shapeOrdinal);
-        for (AbstractRecruitEntity recruit : recruits) {
+        for (int i = 0; i < recruits.size(); i++) {
+            AbstractRecruitEntity recruit = recruits.get(i);
             recruit.setTarget(null);
             recruit.setFollowState(3);
             recruit.setHoldPos(recruit.position());
             recruit.setShouldMovePos(false);
             if (recruit instanceof IStrategicFire strategicFire) {
                 strategicFire.setStrategicFirePos(spreadFirePos(level, surfaceTarget, shape, radiusX, radiusZ,
-                        archers.indexOf(recruit), archers.size()));
+                        i, recruits.size()));
                 strategicFire.setShouldStrategicFire(true);
             } else if (recruit instanceof NomadEntity) {
                 recruit.setMovePos(surfaceTarget);
@@ -283,7 +295,7 @@ public final class MapCommandOrderService {
         BlockPos spot = center.offset(
                 (int) Math.round(unitX * radiusX), 0,
                 (int) Math.round(unitZ * radiusZ));
-        return FormationUtils.getPositionOrSurface(level, spot);
+        return mapTarget(level, spot);
     }
 
     public void submitStrategicFireHoldOrder(ServerPlayer player, UUID selectionId, List<UUID> members) {
@@ -336,7 +348,7 @@ public final class MapCommandOrderService {
         if (followState != null) {
             int state = Mth.clamp(followState, 0, 5);
             orders.detachMembersFromOrders(player.getUUID(), selection.dimension(), selection.memberIds());
-            standDown(recruits);
+            standDown(player, recruits);
             RecruitCommanderUtil.setRecruitsClearTargets(recruits);
             for (AbstractRecruitEntity recruit : recruits) {
                 recruit.setFollowState(state);

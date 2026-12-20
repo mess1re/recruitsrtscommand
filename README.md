@@ -16,48 +16,54 @@ Recruits RTS Command adds group selection and map orders to the tactical map in 
   a bow for ranged troops, a diagonal for cavalry and a cross for mixed units.
   Own troops are green, allies blue, neutral troops ochre and enemies red. Unit
   dots use the same relation colors. Individual picking temporarily restores dots.
-- Keep the tactical map available when the server does not have RTS Command; command controls remain disabled.
 
-## Dependency
+## Installation
 
-- [Villager Recruits 1.15.2+](https://modrinth.com/mod/villager-recruits)
+- Minecraft 1.20.1 with Forge 47.4.10+ and [Architectury API](https://modrinth.com/mod/architectury-api) 9.2.14+
+- Minecraft 1.21.1 with NeoForge 21.1 and [Architectury API](https://modrinth.com/mod/architectury-api) 13.0.11+
 
-Minecraft 1.20.1 and Forge 47 are supported.
+Both builds require [Villager Recruits](https://modrinth.com/mod/villager-recruits) 1.15.2 or newer.
+Install RTS Command on both sides to issue orders. On servers without RTS Command, you can still open the Recruits map.
 
 ## Compatibility
 
-[Siegeworks](https://github.com/mess1re/siegeworks) supports issuing orders to siege equipment from the tactical map.
+With Small Ships, select a ship piloted by your captain to set a course, queue waypoints or stop.
+
+On Forge 1.20.1, [Immersive Aircrafts x Recruits Compat](https://www.curseforge.com/minecraft/mc-mods/immersive-aircrafts-x-recruits-compat)
+lets selected pilots fly a five-minute mission over a fire zone. Pilots use the largest circle that fits
+inside the zone. Press K to call them off.
+
+For faction claims on the world map and minimap, use [Xaero’s Maps Recruits](https://www.curseforge.com/minecraft/mc-mods/xaero-maps-recruits).
+
+[Siegeworks](https://github.com/mess1re/siegeworks) 0.1.0-beta.12 adds map orders for siege crews and firearm volleys on both loaders.
 
 See the [wiki](https://github.com/mess1re/recruitsrtscommand/wiki) for controls, orders and server configuration.
 
-Map updates are accepted at most once every five server ticks per player. A move
-route holds up to 128 waypoints; further queued points are ignored until space is
-available. Fire-zone radii are limited to 48 blocks on both the client and server.
+## Orders
 
-Both sides need the same RTS Command protocol version for command controls.
-The update includes unit headings and order states in map snapshots (protocol 4) and requires
-updating the mod on both the server and clients.
+Right-click to start a route. Shift-right-click to append each waypoint, up to 128 per route. A group
+advances once 80% of its troops arrive. The default arrival radius is 5 blocks.
+After 45 seconds without progress the group stops and its route stays red for 20 seconds.
+Pursuit ends when the target leaves scouting range.
 
-Queued moves advance after at least 80% of the troops reach a waypoint. The
-arrival radius defaults to 5 blocks, with a minimum of 4 to match Recruits'
-movement tolerance. Orders retry three times without progress and halt after
-45 seconds without approaching the destination. A blocked route stays visible
-in red for 20 seconds; selection status and squad tooltips explain the result.
-Pursuit stops when current scouting visibility no longer reveals its target.
+The server accepts one map update per player every five ticks. Fire zones have a maximum radius of 48 blocks.
+
+## Building
+
+Use JDK 21. Run `./gradlew build` for both loaders or `./gradlew :1.21.1:build` for NeoForge alone.
+The JARs are in `versions/<minecraft-version>/build/libs/`.
+
+Launch a development client with `./gradlew :1.20.1:runClient` or `./gradlew :1.21.1:runClient`.
 
 ## API
 
-Release builds are available through JitPack:
+Use `RecruitsRTSCommandApi.registerOrderListener` to extend area fire. Return
+`AreaFire.RECRUIT` from `areaFireFor` for weapons that use the recruit’s strategic fire AI.
+Return `AreaFire.CUSTOM` if your listener executes the order itself, as it does for pilots.
 
-```gradle
-repositories {
-    maven { url 'https://jitpack.io' }
-}
-
-dependencies {
-    implementation fg.deobf('com.github.mess1re:recruitsrtscommand:0.1.0-beta.3')
-}
-```
+Run `./gradlew publishToMavenLocal` to test against a local build. The Maven coordinates are
+`com.github.mess1re.recruitsrtscommand:1.20.1-forge:<version>` and
+`com.github.mess1re.recruitsrtscommand:1.21.1-neoforge:<version>`.
 
 ## License
 

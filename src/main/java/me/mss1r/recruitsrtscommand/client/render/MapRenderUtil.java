@@ -76,11 +76,6 @@ public final class MapRenderUtil {
                                  double x3, double y3,
                                  double x4, double y4,
                                  int color) {
-        int alpha = (color >>> 24) & 0xFF;
-        int red = (color >>> 16) & 0xFF;
-        int green = (color >>> 8) & 0xFF;
-        int blue = color & 0xFF;
-
         double signedArea = (x1 * y2 - x2 * y1) + (x2 * y3 - x3 * y2)
                 + (x3 * y4 - x4 * y3) + (x4 * y1 - x1 * y4);
         if (signedArea > 0.0D) {
@@ -94,10 +89,17 @@ public final class MapRenderUtil {
 
         VertexConsumer consumer = graphics.bufferSource().getBuffer(RenderType.gui());
         Matrix4f matrix = graphics.pose().last().pose();
-        consumer.vertex(matrix, (float) x1, (float) y1, 0.0f).color(red, green, blue, alpha).endVertex();
-        consumer.vertex(matrix, (float) x2, (float) y2, 0.0f).color(red, green, blue, alpha).endVertex();
-        consumer.vertex(matrix, (float) x3, (float) y3, 0.0f).color(red, green, blue, alpha).endVertex();
-        consumer.vertex(matrix, (float) x4, (float) y4, 0.0f).color(red, green, blue, alpha).endVertex();
+        vertex(consumer, matrix, x1, y1, color);
+        vertex(consumer, matrix, x2, y2, color);
+        vertex(consumer, matrix, x3, y3, color);
+        vertex(consumer, matrix, x4, y4, color);
+    }
+
+    private static void vertex(VertexConsumer consumer, Matrix4f matrix, double x, double y, int color) {
+        //? if >=1.21 {
+        /*consumer.addVertex(matrix, (float) x, (float) y, 0.0F).setColor(color);
+        *///?} else {
+        consumer.vertex(matrix, (float) x, (float) y, 0.0F).color(color).endVertex();
+        //?}
     }
 }
-

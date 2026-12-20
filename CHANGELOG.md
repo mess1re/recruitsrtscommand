@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.0-beta.4
+
+### Added
+
+- NeoForge 1.21.1 support.
+- Routes and halt orders for Small Ships steered by recruit captains.
+- Air strikes with Immersive Aircrafts x Recruits Compat on Forge 1.20.1.
+- Firearm volleys with Siegeworks 0.1.0-beta.12.
+
+### Changed
+
+- Both loaders now require [Architectury API](https://modrinth.com/mod/architectury-api).
+- Redrew the command bar and troop filter icons.
+
+### Fixed
+
+- Delayed map updates could make a queued route appear as a single point.
+- Facing a formation could also move siege engines in the same selection.
+
 ## 0.1.0-beta.3
 
 ### Added

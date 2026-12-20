@@ -3,11 +3,9 @@ package me.mss1r.recruitsrtscommand.network.packet;
 import me.mss1r.recruitsrtscommand.common.command.MapCommandOrderService;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 public record C2SCommandObjectActionPacket(UUID objectId, String actionId, List<UUID> members,
                                            @org.jetbrains.annotations.Nullable net.minecraft.core.BlockPos target) {
@@ -27,14 +25,8 @@ public record C2SCommandObjectActionPacket(UUID objectId, String actionId, List<
         if (packet.target != null) buf.writeBlockPos(packet.target);
     }
 
-    public static void handle(C2SCommandObjectActionPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player == null) return;
-            MapCommandOrderService.INSTANCE.submitObjectAction(
-                    player, packet.objectId, packet.members, packet.actionId, packet.target);
-        });
-        context.setPacketHandled(true);
+    public static void handle(C2SCommandObjectActionPacket packet, ServerPlayer player) {
+        MapCommandOrderService.INSTANCE.submitObjectAction(
+                player, packet.objectId, packet.members, packet.actionId, packet.target);
     }
 }

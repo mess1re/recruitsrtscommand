@@ -4,10 +4,8 @@ import me.mss1r.recruitsrtscommand.common.command.MapCommandOrderService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
-import java.util.function.Supplier;
 
 public record C2SCommandMoveOrderPacket(
         UUID selectionId,
@@ -40,17 +38,9 @@ public record C2SCommandMoveOrderPacket(
         buf.writeBoolean(packet.holdFormation);
     }
 
-    public static void handle(C2SCommandMoveOrderPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
-            if (player != null) {
-                MapCommandOrderService.INSTANCE.submitMoveOrder(
-                        player, packet.selectionId, packet.members, packet.target, packet.append,
-                        packet.formation, packet.tight, packet.holdFormation);
-            }
-        });
-        context.setPacketHandled(true);
+    public static void handle(C2SCommandMoveOrderPacket packet, ServerPlayer player) {
+        MapCommandOrderService.INSTANCE.submitMoveOrder(
+                player, packet.selectionId, packet.members, packet.target, packet.append,
+                packet.formation, packet.tight, packet.holdFormation);
     }
 }
-

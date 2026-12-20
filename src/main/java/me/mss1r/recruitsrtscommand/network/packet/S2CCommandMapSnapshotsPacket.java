@@ -1,6 +1,5 @@
 package me.mss1r.recruitsrtscommand.network.packet;
 
-import me.mss1r.recruitsrtscommand.client.command.ClientCommandPacketHandler;
 import me.mss1r.recruitsrtscommand.common.command.CommandGroupSnapshot;
 import me.mss1r.recruitsrtscommand.common.command.CommandLimits;
 import me.mss1r.recruitsrtscommand.common.command.CommandOrderRoute;
@@ -10,13 +9,10 @@ import me.mss1r.recruitsrtscommand.common.command.CommandUnitSnapshot;
 import me.mss1r.recruitsrtscommand.common.command.CommandUnitType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
+import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
 
 public record S2CCommandMapSnapshotsPacket(List<CommandGroupSnapshot> snapshots,
                                            List<CommandOrderRoute> routes,
@@ -78,16 +74,16 @@ public record S2CCommandMapSnapshotsPacket(List<CommandGroupSnapshot> snapshots,
             int pip = buf.readInt();
             int lineCount = CommandPacketCodecs.readCount(buf, MAX_LINES, "lineCount");
             List<net.minecraft.network.chat.Component> lines = new ArrayList<>(lineCount);
-            for (int j = 0; j < lineCount; j++) lines.add(buf.readComponent());
+            for (int j = 0; j < lineCount; j++) lines.add(readComponent(buf));
             int actionCount = CommandPacketCodecs.readCount(buf, MAX_ACTIONS, "actionCount");
             List<me.mss1r.recruitsrtscommand.api.MapObjectAction> actions = new ArrayList<>(actionCount);
             for (int j = 0; j < actionCount; j++) {
                 actions.add(new me.mss1r.recruitsrtscommand.api.MapObjectAction(
                         buf.readUtf(128),
-                        buf.readComponent(),
-                        buf.readBoolean() ? buf.readComponent() : null,
+                        readComponent(buf),
+                        buf.readBoolean() ? readComponent(buf) : null,
                         buf.readBoolean(),
-                        buf.readBoolean() ? buf.readComponent() : null,
+                        buf.readBoolean() ? readComponent(buf) : null,
                         buf.readBoolean(),
                         buf.readBoolean() ? buf.readUtf(64) : null,
                         buf.readBoolean()));
@@ -162,17 +158,17 @@ public record S2CCommandMapSnapshotsPacket(List<CommandGroupSnapshot> snapshots,
             buf.writeByte(object.condition());
             buf.writeInt(object.pipColor());
             CommandPacketCodecs.writeCount(buf, object.lines().size(), MAX_LINES, "object.lines().size()");
-            for (net.minecraft.network.chat.Component line : object.lines()) buf.writeComponent(line);
+            for (net.minecraft.network.chat.Component line : object.lines()) writeComponent(buf, line);
 
             CommandPacketCodecs.writeCount(buf, object.actions().size(), MAX_ACTIONS, "object.actions().size()");
             for (me.mss1r.recruitsrtscommand.api.MapObjectAction action : object.actions()) {
                 buf.writeUtf(action.id(), 128);
-                buf.writeComponent(action.label());
+                writeComponent(buf, action.label());
                 buf.writeBoolean(action.hint() != null);
-                if (action.hint() != null) buf.writeComponent(action.hint());
+                if (action.hint() != null) writeComponent(buf, action.hint());
                 buf.writeBoolean(action.enabled());
                 buf.writeBoolean(action.reason() != null);
-                if (action.reason() != null) buf.writeComponent(action.reason());
+                if (action.reason() != null) writeComponent(buf, action.reason());
                 buf.writeBoolean(action.needsPoint());
                 buf.writeBoolean(action.group() != null);
                 if (action.group() != null) buf.writeUtf(action.group(), 64);
@@ -191,11 +187,19 @@ public record S2CCommandMapSnapshotsPacket(List<CommandGroupSnapshot> snapshots,
         }
     }
 
-    public static void handle(S2CCommandMapSnapshotsPacket packet, Supplier<NetworkEvent.Context> contextSupplier) {
-        NetworkEvent.Context context = contextSupplier.get();
-        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientCommandPacketHandler.handleSnapshots(
-                        packet.snapshots, packet.routes, packet.objects)));
-        context.setPacketHandled(true);
+    private static Component readComponent(FriendlyByteBuf buf) {
+        //? if >=1.21 {
+        /*return net.minecraft.network.chat.ComponentSerialization.TRUSTED_CONTEXT_FREE_STREAM_CODEC.decode(buf);
+        *///?} else {
+        return buf.readComponent();
+        //?}
+    }
+
+    private static void writeComponent(FriendlyByteBuf buf, Component component) {
+        //? if >=1.21 {
+        /*net.minecraft.network.chat.ComponentSerialization.TRUSTED_CONTEXT_FREE_STREAM_CODEC.encode(buf, component);
+        *///?} else {
+        buf.writeComponent(component);
+        //?}
     }
 }

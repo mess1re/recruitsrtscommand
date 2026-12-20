@@ -1,6 +1,9 @@
 package me.mss1r.recruitsrtscommand;
 
-import com.mojang.logging.LogUtils;
+import dev.architectury.platform.Platform;
+import dev.architectury.platform.forge.EventBuses;
+import me.mss1r.recruitsrtscommand.api.RecruitsRTSCommandApi;
+import me.mss1r.recruitsrtscommand.integration.AircraftOrders;
 import me.mss1r.recruitsrtscommand.client.RecruitsRTSCommandClientEvents;
 import me.mss1r.recruitsrtscommand.common.event.MapCommandServerEvents;
 import me.mss1r.recruitsrtscommand.config.RecruitsRTSCommandServerConfig;
@@ -11,18 +14,19 @@ import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-import org.slf4j.Logger;
 
 @Mod(RecruitsRTSCommand.MOD_ID)
 public final class RecruitsRTSCommand {
     public static final String MOD_ID = "recruitsrtscommand";
-    public static final Logger LOGGER = LogUtils.getLogger();
 
     public RecruitsRTSCommand(FMLJavaModLoadingContext context) {
+        EventBuses.registerModEventBus(MOD_ID, context.getModEventBus());
         RecruitsRTSCommandNetwork.init();
         context.registerConfig(ModConfig.Type.SERVER, RecruitsRTSCommandServerConfig.SPEC);
         MinecraftForge.EVENT_BUS.register(new MapCommandServerEvents());
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
-                MinecraftForge.EVENT_BUS.register(new RecruitsRTSCommandClientEvents()));
+        if (Platform.isModLoaded("immersiveaircraftscompat") && Platform.isModLoaded("immersive_aircraft")) {
+            RecruitsRTSCommandApi.registerOrderListener(new AircraftOrders());
+        }
+        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> RecruitsRTSCommandClientEvents::new);
     }
 }

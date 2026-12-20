@@ -7,11 +7,12 @@ import com.talhanation.recruits.entities.ai.RecruitRangedBowAttackGoal;
 import com.talhanation.recruits.world.RecruitsGroup;
 import com.talhanation.recruits.world.RecruitsGroupsSaveData;
 import me.mss1r.recruitsrtscommand.api.MapObjectSnapshot;
+import me.mss1r.recruitsrtscommand.api.MapOrderListener.AreaFire;
 import me.mss1r.recruitsrtscommand.api.RecruitsRTSCommandApi;
+import me.mss1r.recruitsrtscommand.common.command.CommandVisibility.Watcher;
 import me.mss1r.recruitsrtscommand.config.RecruitsRTSCommandServerConfig;
 import me.mss1r.recruitsrtscommand.network.RecruitsRTSCommandNetwork;
 import net.minecraft.core.BlockPos;
-import org.jetbrains.annotations.Nullable;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -20,6 +21,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,13 +34,12 @@ import java.util.Set;
 import java.util.UUID;
 
 import static me.mss1r.recruitsrtscommand.common.command.CommandUnits.*;
-import me.mss1r.recruitsrtscommand.common.command.CommandVisibility.Watcher;
 
 final class CommandMapSnapshots {
     private static final double SCOUT_SIGHT = 2.5D;
     private static final double MOUNTED_SIGHT = 1.5D;
     private final Map<UUID, Map<UUID, CommandSelection>> playerSelections = new HashMap<>();
-    private final Map<UUID, Map<UUID, MapObjectSnapshot>> visibleObjects = new HashMap<>();
+    private final Map<UUID, Set<UUID>> visibleObjects = new HashMap<>();
     private final SnapshotRequestLimiter snapshotRequests = new SnapshotRequestLimiter();
 
     void clearPlayer(UUID player) {
@@ -53,8 +54,8 @@ final class CommandMapSnapshots {
         snapshotRequests.clear();
     }
 
-    private CommandVisibility visibility(ServerPlayer player) {
-        return new CommandVisibility(player.getUUID(), watchPosts(player),
+    private CommandVisibility visibility(ServerPlayer player, List<RecruitsGroup> groups) {
+        return new CommandVisibility(player.getUUID(), watchPosts(player, groups),
                 RecruitsRTSCommandServerConfig.SCOUTING_ENABLED.get(),
                 RecruitsRTSCommandServerConfig.STRANGER_HEALTH_VISIBLE.get());
     }
@@ -63,10 +64,12 @@ final class CommandMapSnapshots {
               java.util.function.Supplier<List<CommandOrderRoute>> routes) {
         if (player == null || !snapshotRequests.acquire(player.getUUID(),
                 player.serverLevel().getServer().overworld().getGameTime())) return;
-        List<MapObjectSnapshot> objects = buildObjects(player);
+        List<RecruitsGroup> groups = getAllGroups(player);
+        CommandVisibility sight = visibility(player, groups);
+        List<MapObjectSnapshot> objects = buildObjects(player, sight);
         rememberVisibleObjects(player, objects);
         Map<UUID, List<UUID>> crews = new HashMap<>();
-        List<CommandGroupSnapshot> snapshots = buildSnapshots(player, crews);
+        List<CommandGroupSnapshot> snapshots = buildSnapshots(player, groups, sight, crews);
         RecruitsRTSCommandNetwork.sendSnapshots(player, snapshots, routes.get(),
                 withActions(player, withCrews(player, objects, crews), selected));
     }
@@ -80,6 +83,11 @@ final class CommandMapSnapshots {
             List<UUID> crew = player.getUUID().equals(object.ownerId())
                     ? crews.get(object.id())
                     : null;
+            if (crew != null && !object.crew().isEmpty()) {
+                Set<UUID> all = new LinkedHashSet<>(object.crew());
+                all.addAll(crew);
+                crew = List.copyOf(all);
+            }
             manned.add(crew == null || crew.isEmpty() ? object : object.withCrew(crew));
         }
         return manned;
@@ -112,15 +120,15 @@ final class CommandMapSnapshots {
     }
 
     private void rememberVisibleObjects(ServerPlayer player, List<MapObjectSnapshot> objects) {
-        Map<UUID, MapObjectSnapshot> visible = new HashMap<>(objects.size());
-        for (MapObjectSnapshot object : objects) visible.put(object.id(), object.withoutActions());
+        Set<UUID> visible = new HashSet<>(objects.size());
+        for (MapObjectSnapshot object : objects) visible.add(object.id());
         visibleObjects.put(player.getUUID(), visible);
     }
 
     @Nullable
     MapObjectSnapshot currentVisibleObject(ServerPlayer player, UUID objectId) {
-        Map<UUID, MapObjectSnapshot> remembered = visibleObjects.get(player.getUUID());
-        if (remembered == null || !remembered.containsKey(objectId)) {
+        Set<UUID> remembered = visibleObjects.get(player.getUUID());
+        if (remembered == null || !remembered.contains(objectId)) {
             return null;
         }
         return buildObjects(player).stream()
@@ -130,10 +138,13 @@ final class CommandMapSnapshots {
     }
 
     List<MapObjectSnapshot> buildObjects(ServerPlayer player) {
+        return buildObjects(player, visibility(player, getAllGroups(player)));
+    }
+
+    private List<MapObjectSnapshot> buildObjects(ServerPlayer player, CommandVisibility visibility) {
         List<MapObjectSnapshot> objects = RecruitsRTSCommandApi.collectObjects(player);
         if (objects.isEmpty()) return objects;
 
-        CommandVisibility visibility = visibility(player);
         ResourceLocation currentDimension = player.serverLevel().dimension().location();
 
         List<MapObjectSnapshot> seen = new ArrayList<>(objects.size());
@@ -155,15 +166,16 @@ final class CommandMapSnapshots {
     List<LivingEntity> visiblePursuitTargets(ServerPlayer player, UUID groupId, UUID objectId) {
         List<LivingEntity> targets = new ArrayList<>();
         ServerLevel level = player.serverLevel();
-        CommandVisibility sight = visibility(player);
+        List<RecruitsGroup> groups = getAllGroups(player);
+        CommandVisibility sight = visibility(player, groups);
         if (objectId != null) {
-            MapObjectSnapshot object = buildObjects(player).stream()
+            MapObjectSnapshot object = buildObjects(player, sight).stream()
                     .filter(candidate -> objectId.equals(candidate.id())).findFirst().orElse(null);
             if (object != null && level.getEntity(objectId) instanceof LivingEntity target && target.isAlive()) {
                 targets.addAll(sight.visibleTargets(object.ownerId(), List.of(target), Entity::blockPosition));
             }
         } else {
-            for (RecruitsGroup group : getAllGroups(player)) {
+            for (RecruitsGroup group : groups) {
                 if (!Objects.equals(groupId, group.getUUID())) continue;
                 targets.addAll(sight.visibleTargets(group.getPlayerUUID(),
                         resolveGroupMembers(level, group), Entity::blockPosition));
@@ -174,66 +186,35 @@ final class CommandMapSnapshots {
     }
 
     List<CommandGroupSnapshot> buildSnapshots(ServerPlayer player) {
-        return buildSnapshots(player, null);
-    }
-
-    private List<CommandGroupSnapshot> buildSnapshots(ServerPlayer player,
-                                                      Map<UUID, List<UUID>> crews) {
         if (player == null) return List.of();
-
-        Map<UUID, CommandSelection> selectionIndex = new HashMap<>();
-        List<CommandGroupSnapshot> snapshots = new ArrayList<>();
-        CommandVisibility visibility = visibility(player);
-
-        for (RecruitsGroup group : getAllGroups(player)) {
-            for (CommandSelection selection : buildSelections(player, group, crews)) {
-                List<CommandUnitSnapshot> units = visibility.units(selection.ownerId(), selection.units());
-                if (units.isEmpty()) continue;
-
-                BlockPos visibleAnchor = units.size() == selection.units().size()
-                        ? selection.anchor()
-                        : BlockPos.containing(centerOfSnapshots(units));
-                List<UUID> visibleMembers = units.stream().map(CommandUnitSnapshot::unitId).toList();
-                selectionIndex.put(selection.selectionId(), new CommandSelection(
-                        selection.selectionId(), selection.rootGroupId(), selection.ownerId(),
-                        selection.dimension(), visibleAnchor, visibleMembers, units));
-
-                snapshots.add(new CommandGroupSnapshot(
-                        selection.selectionId(),
-                        selection.ownerId(),
-                        visibleAnchor,
-                        selection.dimension(),
-                        units
-                ));
-            }
-        }
-
-        playerSelections.put(player.getUUID(), selectionIndex);
-        return snapshots;
+        List<RecruitsGroup> groups = getAllGroups(player);
+        return buildSnapshots(player, groups, visibility(player, groups), null);
     }
 
-    private List<CommandSelection> buildSelections(ServerPlayer player, RecruitsGroup group,
-                                                  Map<UUID, List<UUID>> crews) {
-        if (group == null || group.members == null || group.members.isEmpty()) return List.of();
-
+    private List<CommandGroupSnapshot> buildSnapshots(ServerPlayer player, List<RecruitsGroup> groups,
+                                                      CommandVisibility sight, Map<UUID, List<UUID>> crews) {
         ServerLevel level = player.serverLevel();
         ResourceLocation dimension = level.dimension().location();
-        List<AbstractRecruitEntity> recruits = resolveGroupMembers(level, group);
-        if (recruits.isEmpty()) return List.of();
+        Map<UUID, CommandSelection> selectionIndex = new HashMap<>();
+        List<CommandGroupSnapshot> snapshots = new ArrayList<>();
+        for (RecruitsGroup group : groups) {
+            List<AbstractRecruitEntity> recruits = resolveGroupMembers(level, group);
+            if (recruits.isEmpty()) continue;
 
-        List<UUID> memberIds = recruits.stream()
-                .map(Entity::getUUID)
-                .sorted()
-                .toList();
-        return List.of(new CommandSelection(
-                group.getUUID(),
-                group.getUUID(),
-                group.getPlayerUUID(),
-                dimension,
-                anchorOf(recruits),
-                memberIds,
-                unitSnapshots(player, recruits, crews)
-        ));
+            UUID owner = group.getPlayerUUID();
+            List<CommandUnitSnapshot> units = sight.units(owner, unitSnapshots(player, recruits, crews));
+            if (units.isEmpty()) continue;
+
+            // Hidden units and crews on distant ships mustn't pull the group marker away.
+            BlockPos anchor = units.size() == recruits.size()
+                    ? anchorOf(recruits) : BlockPos.containing(centerOfSnapshots(units));
+            UUID id = group.getUUID();
+            List<UUID> members = units.stream().map(CommandUnitSnapshot::unitId).toList();
+            selectionIndex.put(id, new CommandSelection(id, owner, dimension, anchor, members));
+            snapshots.add(new CommandGroupSnapshot(id, owner, anchor, dimension, units));
+        }
+        playerSelections.put(player.getUUID(), selectionIndex);
+        return snapshots;
     }
 
     private int healthPercent(AbstractRecruitEntity recruit) {
@@ -242,15 +223,19 @@ final class CommandMapSnapshots {
         return Mth.clamp(Math.round(recruit.getHealth() / max * 100.0F), 0, 100);
     }
 
-    private boolean canVolley(AbstractRecruitEntity recruit) {
-        return recruit instanceof IStrategicFire
-                && RecruitRangedBowAttackGoal.isHoldingBow(recruit);
-    }
-
-    private CommandUnitType dominantType(AbstractRecruitEntity recruit) {
-        if (CommandUnitType.CAVALRY.matches(recruit)) return CommandUnitType.CAVALRY;
-        if (CommandUnitType.RANGED.matches(recruit)) return CommandUnitType.RANGED;
-        return CommandUnitType.INFANTRY;
+    private CommandUnitSnapshot unitSnapshot(AbstractRecruitEntity recruit) {
+        AreaFire mode = RecruitsRTSCommandApi.areaFireFor(recruit);
+        boolean canVolley = mode != AreaFire.NONE
+                || (recruit instanceof IStrategicFire && RecruitRangedBowAttackGoal.isHoldingBow(recruit));
+        CommandUnitType type = CommandUnitType.INFANTRY;
+        if (CommandUnitType.CAVALRY.matches(recruit)) {
+            type = CommandUnitType.CAVALRY;
+        } else if (mode == AreaFire.RECRUIT || CommandUnitType.RANGED.matches(recruit)) {
+            type = CommandUnitType.RANGED;
+        }
+        return new CommandUnitSnapshot(recruit.getUUID(), recruit.blockPosition(), type, healthPercent(recruit),
+                recruit.getState(), recruit.getShouldBlock(), canVolley, recruit.getShouldRanged(),
+                Mth.wrapDegrees(recruit.yBodyRot));
     }
 
     private List<CommandUnitSnapshot> unitSnapshots(ServerPlayer player,
@@ -258,10 +243,7 @@ final class CommandMapSnapshots {
                                                     Map<UUID, List<UUID>> crews) {
         return recruits.stream()
                 .filter(recruit -> !aboardAnObject(player, recruit, crews))
-                .map(recruit -> new CommandUnitSnapshot(recruit.getUUID(), recruit.blockPosition(),
-                        dominantType(recruit), healthPercent(recruit),
-                        recruit.getState(), recruit.getShouldBlock(), canVolley(recruit),
-                        recruit.getShouldRanged(), Mth.wrapDegrees(recruit.yBodyRot)))
+                .map(this::unitSnapshot)
                 .toList();
     }
 
@@ -270,11 +252,11 @@ final class CommandMapSnapshots {
         Entity vehicle = recruit.getVehicle();
         if (vehicle == null) return false;
 
-        Map<UUID, MapObjectSnapshot> visible = visibleObjects.get(player.getUUID());
+        Set<UUID> visible = visibleObjects.get(player.getUUID());
         if (visible == null || visible.isEmpty()) return false;
 
         for (Entity ridden = vehicle; ridden != null; ridden = ridden.getVehicle()) {
-            if (!visible.containsKey(ridden.getUUID())) continue;
+            if (!visible.contains(ridden.getUUID())) continue;
 
             if (crews != null && recruit.isEffectedByCommand(player.getUUID())) {
                 crews.computeIfAbsent(ridden.getUUID(), ignored -> new ArrayList<>())
@@ -285,14 +267,14 @@ final class CommandMapSnapshots {
         return false;
     }
 
-    private List<Watcher> watchPosts(ServerPlayer player) {
+    private List<Watcher> watchPosts(ServerPlayer player, List<RecruitsGroup> groups) {
         double base = RecruitsRTSCommandServerConfig.SIGHT_RANGE_BLOCKS.get();
         List<Watcher> posts = new ArrayList<>();
         posts.add(new Watcher(player.position(), base));
         if (!RecruitsRTSCommandServerConfig.SCOUTING_ENABLED.get()) return posts;
 
         ServerLevel level = player.serverLevel();
-        for (RecruitsGroup group : getAllGroups(player)) {
+        for (RecruitsGroup group : groups) {
             if (!Objects.equals(group.getPlayerUUID(), player.getUUID())) continue;
             for (UUID memberId : group.members) {
                 if (level.getEntity(memberId) instanceof AbstractRecruitEntity recruit && recruit.isAlive()) {
@@ -337,20 +319,7 @@ final class CommandMapSnapshots {
         }
         if (owned.isEmpty()) return null;
 
-        List<UUID> ownedMembers = List.copyOf(owned);
-        return new CommandSelection(selectionId, groupIdOf(player, ownedMembers), player.getUUID(), dimension,
-                BlockPos.containing(centerOf(recruits)), ownedMembers, unitSnapshots(player, recruits, null));
-    }
-
-    private UUID groupIdOf(ServerPlayer player, List<UUID> members) {
-        for (RecruitsGroup group : getAllGroups(player)) {
-            for (UUID memberId : members) {
-                if (group.members.contains(memberId)) {
-                    return group.getUUID();
-                }
-            }
-        }
-        return null;
+        return new CommandSelection(selectionId, player.getUUID(), dimension, anchorOf(recruits), List.copyOf(owned));
     }
 
     CommandSelection resolveOwnedSelection(ServerPlayer player, UUID selectionId) {
@@ -382,7 +351,8 @@ final class CommandMapSnapshots {
         List<RecruitsGroup> allGroups = RecruitsGroupsSaveData.get(overworld).getAllGroups();
         List<RecruitsGroup> validGroups = new ArrayList<>(allGroups.size());
         for (RecruitsGroup group : allGroups) {
-            if (group != null && !group.removed && !group.isDisabled()) validGroups.add(group);
+            if (group != null && !group.removed && !group.isDisabled()
+                    && group.members != null && !group.members.isEmpty()) validGroups.add(group);
         }
         return validGroups;
     }

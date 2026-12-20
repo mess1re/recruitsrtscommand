@@ -3,12 +3,9 @@ package me.mss1r.recruitsrtscommand.client.gui.worldmap.command;
 import com.talhanation.recruits.client.ClientManager;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandClientState;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandNetworkClient;
-import me.mss1r.recruitsrtscommand.client.command.SquadClusters;
 import me.mss1r.recruitsrtscommand.client.command.MapCommandTool;
-import me.mss1r.recruitsrtscommand.common.command.CommandGroupSnapshot;
 import me.mss1r.recruitsrtscommand.api.MapObjectSnapshot;
 import me.mss1r.recruitsrtscommand.api.MapOrder;
-import me.mss1r.recruitsrtscommand.common.command.CommandUnitSnapshot;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 
@@ -26,8 +23,11 @@ final class MapCommandActions {
     }
 
     static void haltSelection() {
-        MapCommandNetworkClient.behavior(MapCommandClientState.selectionId(),
-                MapCommandClientState.selectedUnitList(), null, null, 2);
+        if (MapCommandClientState.hasSelection()) {
+            MapCommandClientState.cancelMovePreview();
+            MapCommandNetworkClient.behavior(MapCommandClientState.selectionId(),
+                    MapCommandClientState.selectedUnitList(), null, null, 2);
+        }
         orderSelectedObjects(MapOrder.HALT);
     }
 
@@ -43,58 +43,10 @@ final class MapCommandActions {
     }
 
     static void ceaseFire() {
-        MapCommandNetworkClient.holdStrategicFire(MapCommandClientState.selectionId(),
-                MapCommandClientState.selectedGunners());
-    }
-
-    static int selectedAggro() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return SquadClusters.MIXED;
-
-        int common = SquadClusters.MIXED;
-        boolean any = false;
-        for (CommandGroupSnapshot snapshot : MapCommandClientState.snapshotsForDimension(minecraft.level)) {
-            for (CommandUnitSnapshot unit : snapshot.units()) {
-                if (!MapCommandClientState.isUnitSelected(unit.unitId())) continue;
-                if (!any) {
-                    common = unit.aggro();
-                    any = true;
-                } else if (unit.aggro() != common) {
-                    return SquadClusters.MIXED;
-                }
-            }
+        var gunners = MapCommandClientState.selectedGunners();
+        if (!gunners.isEmpty()) {
+            MapCommandNetworkClient.holdStrategicFire(MapCommandClientState.selectionId(), List.copyOf(gunners));
         }
-        return common;
-    }
-
-    static boolean selectedFiring() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return false;
-
-        boolean any = false;
-        for (CommandGroupSnapshot snapshot : MapCommandClientState.snapshotsForDimension(minecraft.level)) {
-            for (CommandUnitSnapshot unit : snapshot.units()) {
-                if (!MapCommandClientState.isUnitSelected(unit.unitId())) continue;
-                if (!unit.firing()) return false;
-                any = true;
-            }
-        }
-        return any;
-    }
-
-    static boolean selectedShields() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return false;
-
-        boolean any = false;
-        for (CommandGroupSnapshot snapshot : MapCommandClientState.snapshotsForDimension(minecraft.level)) {
-            for (CommandUnitSnapshot unit : snapshot.units()) {
-                if (!MapCommandClientState.isUnitSelected(unit.unitId())) continue;
-                if (!unit.shields()) return false;
-                any = true;
-            }
-        }
-        return any;
     }
 
     static void cycleFormation(int direction) {
@@ -110,12 +62,6 @@ final class MapCommandActions {
         ClientManager.formationSelection = FORMATION_CYCLE[next];
     }
 
-    static List<CommandGroupSnapshot> currentSelections() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return List.of();
-        return MapCommandClientState.selectedForDimensionSnapshots(minecraft.level);
-    }
-
     static boolean anyCrewInHand() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || !MapCommandClientState.hasObjectSelection()) return false;
@@ -126,18 +72,5 @@ final class MapCommandActions {
             }
         }
         return false;
-    }
-
-    static int countArchersSelected() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return 0;
-
-        int archers = 0;
-        for (CommandGroupSnapshot snapshot : MapCommandClientState.snapshotsForDimension(minecraft.level)) {
-            for (CommandUnitSnapshot unit : snapshot.units()) {
-                if (unit.canVolley() && MapCommandClientState.isUnitSelected(unit.unitId())) archers++;
-            }
-        }
-        return archers;
     }
 }

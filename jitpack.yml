@@ -1,6 +1,4 @@
 jdk:
   - openjdk21
-before_install:
-  - sdk install java 17-open
 install:
-  - ./gradlew build publishToMavenLocal
+  - bash ./gradlew build publishToMavenLocal
