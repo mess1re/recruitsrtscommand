@@ -1,6 +1,6 @@
 mod.id = "recruitsrtscommand"
 mod.name = "Recruits RTS Command"
-mod.version = "0.1.0-beta.4"
+mod.version = "0.1.0-beta.5"
 mod.group = "me.mss1r.recruitsrtscommand"
 mod.authors = "mss1r"
 mod.license = "LGPL-3.0-only"

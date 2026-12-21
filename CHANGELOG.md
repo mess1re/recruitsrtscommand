@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-beta.4
+## 0.1.0-beta.5
 
 ### Added
 
@@ -18,6 +18,7 @@
 
 - Delayed map updates could make a queued route appear as a single point.
 - Facing a formation could also move siege engines in the same selection.
+- Fire orders could stop marching infantry or show a zone the server had rejected.
 
 ## 0.1.0-beta.3
 
