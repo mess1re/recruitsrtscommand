@@ -1,5 +1,8 @@
 package me.mss1r.recruitsrtscommand.network.packet;
 
+import me.mss1r.recruitsrtscommand.network.RecruitsRTSCommandNetwork;
+import me.mss1r.recruitsrtscommand.api.FireZoneShape;
+import me.mss1r.recruitsrtscommand.api.MapOrderListener.MapFireZone;
 import me.mss1r.recruitsrtscommand.common.command.MapCommandOrderService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -30,7 +33,11 @@ public record C2SCommandStrategicFirePacket(UUID selectionId, java.util.List<UUI
     }
 
     public static void handle(C2SCommandStrategicFirePacket packet, ServerPlayer player) {
-        MapCommandOrderService.INSTANCE.submitStrategicFireOrder(player, packet.selectionId, packet.members, packet.target,
+        var accepted = MapCommandOrderService.INSTANCE.submitStrategicFireOrder(player, packet.selectionId, packet.members, packet.target,
                 packet.radiusX, packet.radiusZ, packet.shape);
+        if (!accepted.isEmpty()) {
+            RecruitsRTSCommandNetwork.sendFireZone(player, new S2CFireZonePacket(accepted, new MapFireZone(
+                    packet.target, packet.radiusX, packet.radiusZ, FireZoneShape.fromOrdinal(packet.shape))));
+        }
     }
 }

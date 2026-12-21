@@ -60,7 +60,7 @@ final class CommandMapSnapshots {
                 RecruitsRTSCommandServerConfig.STRANGER_HEALTH_VISIBLE.get());
     }
 
-    void send(ServerPlayer player, List<UUID> selected,
+    void send(ServerPlayer player, List<UUID> selected, long revision,
               java.util.function.Supplier<List<CommandOrderRoute>> routes) {
         if (player == null || !snapshotRequests.acquire(player.getUUID(),
                 player.serverLevel().getServer().overworld().getGameTime())) return;
@@ -71,7 +71,7 @@ final class CommandMapSnapshots {
         Map<UUID, List<UUID>> crews = new HashMap<>();
         List<CommandGroupSnapshot> snapshots = buildSnapshots(player, groups, sight, crews);
         RecruitsRTSCommandNetwork.sendSnapshots(player, snapshots, routes.get(),
-                withActions(player, withCrews(player, objects, crews), selected));
+                withActions(player, withCrews(player, objects, crews), selected), revision);
     }
 
     private List<MapObjectSnapshot> withCrews(ServerPlayer player, List<MapObjectSnapshot> objects,
@@ -223,10 +223,17 @@ final class CommandMapSnapshots {
         return Mth.clamp(Math.round(recruit.getHealth() / max * 100.0F), 0, 100);
     }
 
-    private CommandUnitSnapshot unitSnapshot(AbstractRecruitEntity recruit) {
+    static AreaFire volleyMode(AbstractRecruitEntity recruit) {
         AreaFire mode = RecruitsRTSCommandApi.areaFireFor(recruit);
-        boolean canVolley = mode != AreaFire.NONE
-                || (recruit instanceof IStrategicFire && RecruitRangedBowAttackGoal.isHoldingBow(recruit));
+        if (mode == AreaFire.NONE && recruit instanceof IStrategicFire && RecruitRangedBowAttackGoal.isHoldingBow(recruit)) {
+            return AreaFire.RECRUIT;
+        }
+        return mode;
+    }
+
+    private CommandUnitSnapshot unitSnapshot(AbstractRecruitEntity recruit) {
+        AreaFire mode = volleyMode(recruit);
+        boolean canVolley = mode != AreaFire.NONE;
         CommandUnitType type = CommandUnitType.INFANTRY;
         if (CommandUnitType.CAVALRY.matches(recruit)) {
             type = CommandUnitType.CAVALRY;

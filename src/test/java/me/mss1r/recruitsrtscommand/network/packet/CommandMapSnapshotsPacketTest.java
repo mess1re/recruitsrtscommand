@@ -28,7 +28,7 @@ class CommandMapSnapshotsPacketTest {
                         ResourceLocation.withDefaultNamespace("overworld"), BlockPos.ZERO,
                         status == CommandOrderStatus.PURSUING ? List.of() : List.of(new BlockPos(20, 64, 30)), status))
                 .toList();
-        var original = new S2CCommandMapSnapshotsPacket(List.of(), routes, List.of());
+        var original = new S2CCommandMapSnapshotsPacket(List.of(), routes, List.of(), 190L);
         assertRoundTrip(original);
     }
 
@@ -38,7 +38,7 @@ class CommandMapSnapshotsPacketTest {
                 CommandUnitType.CAVALRY, 65, 3, true, true, true, -179.5F);
         var group = new CommandGroupSnapshot(UUID.randomUUID(), UUID.randomUUID(), unit.position(),
                 ResourceLocation.withDefaultNamespace("overworld"), List.of(unit));
-        var original = new S2CCommandMapSnapshotsPacket(List.of(group), List.of(), List.of());
+        var original = new S2CCommandMapSnapshotsPacket(List.of(group), List.of(), List.of(), 0L);
         assertRoundTrip(original);
     }
 
@@ -51,7 +51,7 @@ class CommandMapSnapshotsPacketTest {
                 List.of(), List.of(), List.of(), List.of(UUID.randomUUID()),
                 Map.of(MapOrder.MOVE, "smallships:sail", MapOrder.MOVE_APPEND, "smallships:append",
                         MapOrder.HALT, "smallships:halt"));
-        assertRoundTrip(new S2CCommandMapSnapshotsPacket(List.of(), List.of(), List.of(ship)));
+        assertRoundTrip(new S2CCommandMapSnapshotsPacket(List.of(), List.of(), List.of(ship), 1L));
     }
 
     private static void assertRoundTrip(S2CCommandMapSnapshotsPacket original) {

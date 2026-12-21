@@ -18,7 +18,7 @@ import java.util.function.Function;
 
 public record CommandType<T>(String name, Class<T> packetClass, BiConsumer<T, FriendlyByteBuf> encode,
                              Function<FriendlyByteBuf, T> decode, BiConsumer<T, ServerPlayer> handle) {
-    public static final String PROTOCOL = "4";
+    public static final String PROTOCOL = "5";
 
     public static final CommandType<C2SRequestCommandMapSyncPacket> SYNC = new CommandType<>(
             "sync", C2SRequestCommandMapSyncPacket.class, C2SRequestCommandMapSyncPacket::encode,

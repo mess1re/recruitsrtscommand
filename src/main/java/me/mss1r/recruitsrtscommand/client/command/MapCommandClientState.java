@@ -20,7 +20,6 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -40,7 +39,11 @@ public final class MapCommandClientState {
     private static final List<FireZone> FIRE_ZONES = new ArrayList<>();
     private static final List<FireZone> VISIBLE_ZONES = Collections.unmodifiableList(FIRE_ZONES);
     private static Set<UUID> selectedGunners;
-    private static final long ORDER_ECHO_GRACE_MILLIS = 2_000L;
+    private static long moveRevision;
+
+    static long moveRevision() {
+        return moveRevision;
+    }
 
     private static boolean commandModeEnabled = false;
     private static long snapshotRevision;
@@ -366,10 +369,10 @@ public final class MapCommandClientState {
         if (target == null || SELECTED_UNITS.isEmpty()) return;
 
         Level level = Minecraft.getInstance().level;
-        if (level != null) previewMove(level.dimension().location(), target, append, System.currentTimeMillis());
+        if (level != null) previewMove(level.dimension().location(), target, append, ++moveRevision);
     }
 
-    static void previewMove(ResourceLocation dimension, BlockPos target, boolean append, long now) {
+    static void previewMove(ResourceLocation dimension, BlockPos target, boolean append, long revision) {
         Set<UUID> remaining = new LinkedHashSet<>(SELECTED_UNITS);
         BlockPos origin = troopsIn(dimension).center();
         List<PendingRoute> next = new ArrayList<>();
@@ -381,14 +384,14 @@ public final class MapCommandClientState {
                 if (members.isEmpty()) continue;
                 var points = previewWaypoints(route.waypoints(), target, true);
                 if (points != route.waypoints()) {
-                    next.add(new PendingRoute(new CommandOrderRoute(members, dimension, route.origin(), points), now));
+                    next.add(new PendingRoute(new CommandOrderRoute(members, dimension, route.origin(), points), revision));
                 }
                 remaining.removeAll(members);
             }
         }
         if (!remaining.isEmpty()) {
             next.add(new PendingRoute(new CommandOrderRoute(List.copyOf(remaining), dimension, origin,
-                    List.of(target.immutable())), now));
+                    List.of(target.immutable())), revision));
         }
         if (next.isEmpty()) return;
         Set<UUID> changed = new LinkedHashSet<>();
@@ -406,7 +409,7 @@ public final class MapCommandClientState {
     private static void replacePending(ResourceLocation dimension, Set<UUID> changed, List<PendingRoute> next) {
         for (PendingRoute pending : PENDING) {
             var rest = withoutMembers(pending.route, dimension, changed);
-            if (rest != null) next.add(new PendingRoute(rest, pending.createdAtMillis));
+            if (rest != null) next.add(new PendingRoute(rest, pending.revision));
         }
         PENDING.clear();
         PENDING.addAll(next);
@@ -434,15 +437,12 @@ public final class MapCommandClientState {
         return List.copyOf(next);
     }
 
-    public static void updateRoutes(List<CommandOrderRoute> routes) {
-        updateRoutes(routes, System.currentTimeMillis());
-    }
-
-    static void updateRoutes(List<CommandOrderRoute> routes, long now) {
+    static void updateRoutes(List<CommandOrderRoute> routes, long revision) {
         ROUTES.clear();
         if (routes != null) ROUTES.addAll(routes);
-        PENDING.removeIf(pending -> now - pending.createdAtMillis >= ORDER_ECHO_GRACE_MILLIS
-                || ROUTES.stream().anyMatch(pending::confirmedBy));
+        // A sync request follows the moves on the same connection. Its reply covers exactly
+        // those clicks, even if the server rejected one or already passed a waypoint.
+        PENDING.removeIf(pending -> pending.revision <= revision);
         rebuildRoutes();
     }
 
@@ -518,24 +518,7 @@ public final class MapCommandClientState {
         return routesByWorld.getOrDefault(dimension, List.of());
     }
 
-    private record PendingRoute(CommandOrderRoute route, long createdAtMillis) {
-        boolean confirmedBy(CommandOrderRoute server) {
-            if (!route.dimension().equals(server.dimension()) || server.waypoints().isEmpty()) return false;
-            // A snapshot can cover the same recruits but still predate the last Shift-click.
-            // Compare map coordinates only: the server snaps clicks to the terrain.
-            var expected = route.waypoints();
-            var actual = server.waypoints();
-            int offset = expected.size() - actual.size();
-            if (offset < 0) return false;
-            // A -> B -> A cannot be confirmed by an old snapshot containing just A.
-            if (offset > 0 && sameColumn(actual.get(0), expected.get(0)) && !server.status().terminal()) return false;
-            for (int i = 0; i < actual.size(); i++) {
-                BlockPos a = actual.get(i), b = expected.get(i + offset);
-                if (!sameColumn(a, b)) return false;
-            }
-            return new HashSet<>(server.members()).containsAll(route.members());
-        }
-    }
+    private record PendingRoute(CommandOrderRoute route, long revision) {}
 
     public static void rememberStrategicFireOrder(Collection<UUID> members, BlockPos target,
                                                   int radiusX, int radiusZ, FireZoneShape shape) {

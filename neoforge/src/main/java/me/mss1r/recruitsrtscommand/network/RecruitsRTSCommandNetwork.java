@@ -6,6 +6,7 @@ import me.mss1r.recruitsrtscommand.client.command.ClientCommandPacketHandler;
 import me.mss1r.recruitsrtscommand.common.command.CommandGroupSnapshot;
 import me.mss1r.recruitsrtscommand.common.command.CommandOrderRoute;
 import me.mss1r.recruitsrtscommand.network.packet.S2CCommandMapSnapshotsPacket;
+import me.mss1r.recruitsrtscommand.network.packet.S2CFireZonePacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -20,6 +21,8 @@ import java.util.List;
 public final class RecruitsRTSCommandNetwork {
     private static final CustomPacketPayload.Type<Payload<S2CCommandMapSnapshotsPacket>> SNAPSHOT = type("snapshot");
 
+    private static final CustomPacketPayload.Type<Payload<S2CFireZonePacket>> FIRE_ZONE = type("fire_zone");
+
     private RecruitsRTSCommandNetwork() {}
 
     private record Payload<T>(Type<Payload<T>> type, T packet) implements CustomPacketPayload {}
@@ -31,11 +34,15 @@ public final class RecruitsRTSCommandNetwork {
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar(CommandType.PROTOCOL).optional();
         for (var command : CommandType.ALL) register(registrar, command);
+        registrar.playToClient(FIRE_ZONE, StreamCodec.of(
+                (buf, payload) -> S2CFireZonePacket.encode(payload.packet(), buf),
+                buf -> new Payload<>(FIRE_ZONE, S2CFireZonePacket.decode(buf))),
+                (payload, context) -> ClientCommandPacketHandler.handleFireZone(payload.packet()));
         registrar.playToClient(SNAPSHOT, StreamCodec.of(
                 (buf, payload) -> S2CCommandMapSnapshotsPacket.encode(payload.packet(), buf),
                 buf -> new Payload<>(SNAPSHOT, S2CCommandMapSnapshotsPacket.decode(buf))), (payload, context) -> {
             var packet = payload.packet();
-            ClientCommandPacketHandler.handleSnapshots(packet.snapshots(), packet.routes(), packet.objects());
+            ClientCommandPacketHandler.handleSnapshots(packet.snapshots(), packet.routes(), packet.objects(), packet.revision());
         });
     }
 
@@ -48,6 +55,12 @@ public final class RecruitsRTSCommandNetwork {
         });
     }
 
+    public static void sendFireZone(ServerPlayer player, S2CFireZonePacket packet) {
+        if (player.connection != null && player.connection.hasChannel(FIRE_ZONE)) {
+            PacketDistributor.sendToPlayer(player, new Payload<>(FIRE_ZONE, packet));
+        }
+    }
+
     public static boolean canSendToServer() {
         var connection = Minecraft.getInstance().getConnection();
         return connection != null && connection.hasChannel(SNAPSHOT);
@@ -58,10 +71,10 @@ public final class RecruitsRTSCommandNetwork {
     }
 
     public static void sendSnapshots(ServerPlayer player, List<CommandGroupSnapshot> snapshots,
-                                     List<CommandOrderRoute> routes, List<MapObjectSnapshot> objects) {
+                                     List<CommandOrderRoute> routes, List<MapObjectSnapshot> objects, long revision) {
         if (player.connection.hasChannel(SNAPSHOT)) {
             PacketDistributor.sendToPlayer(player,
-                    new Payload<>(SNAPSHOT, new S2CCommandMapSnapshotsPacket(snapshots, routes, objects)));
+                    new Payload<>(SNAPSHOT, new S2CCommandMapSnapshotsPacket(snapshots, routes, objects, revision)));
         }
     }
 }

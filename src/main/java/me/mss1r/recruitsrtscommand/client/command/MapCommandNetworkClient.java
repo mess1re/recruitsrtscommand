@@ -28,7 +28,7 @@ public final class MapCommandNetworkClient {
     public static void requestSync() {
         if (!available()) return;
         RecruitsRTSCommandNetwork.sendToServer(CommandType.SYNC,
-                new C2SRequestCommandMapSyncPacket(MapCommandClientState.selectedUnitList()));
+                new C2SRequestCommandMapSyncPacket(MapCommandClientState.selectedUnitList(), MapCommandClientState.moveRevision()));
     }
 
     public static void objectAction(UUID objectId, String actionId) {
@@ -75,14 +75,12 @@ public final class MapCommandNetworkClient {
     public static void strategicFire(UUID selectionId, List<UUID> members, BlockPos target,
                                      int radiusX, int radiusZ, FireZoneShape shape) {
         if (!available()) return;
-        MapCommandClientState.rememberStrategicFireOrder(members, target, radiusX, radiusZ, shape);
         RecruitsRTSCommandNetwork.sendToServer(CommandType.FIRE,
                 new C2SCommandStrategicFirePacket(selectionId, members, target, radiusX, radiusZ, shape.ordinal()));
     }
 
     public static void holdStrategicFire(UUID selectionId, List<UUID> members) {
         if (!available()) return;
-        MapCommandClientState.releaseFromZones(members);
         RecruitsRTSCommandNetwork.sendToServer(CommandType.CEASE_FIRE,
                 new C2SCommandStrategicFireHoldPacket(selectionId, members));
     }

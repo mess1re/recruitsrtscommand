@@ -16,7 +16,7 @@ import java.util.List;
 
 public record S2CCommandMapSnapshotsPacket(List<CommandGroupSnapshot> snapshots,
                                            List<CommandOrderRoute> routes,
-                                           List<MapObjectSnapshot> objects) {
+                                           List<MapObjectSnapshot> objects, long revision) {
     private static final int MAX_ENTRIES = 4096;
     private static final int MAX_LINES = 64;
     private static final int MAX_ACTIONS = 128;
@@ -107,7 +107,7 @@ public record S2CCommandMapSnapshotsPacket(List<CommandGroupSnapshot> snapshots,
             objects.add(new MapObjectSnapshot(id, icon, owner, at, world, condition, pip, lines,
                     actions, route, crew, orders));
         }
-        return new S2CCommandMapSnapshotsPacket(snapshots, routes, objects);
+        return new S2CCommandMapSnapshotsPacket(snapshots, routes, objects, buf.readVarLong());
     }
 
     public static void encode(S2CCommandMapSnapshotsPacket packet, FriendlyByteBuf buf) {
@@ -185,6 +185,7 @@ public record S2CCommandMapSnapshotsPacket(List<CommandGroupSnapshot> snapshots,
                 buf.writeUtf(order.getValue(), 128);
             }
         }
+        buf.writeVarLong(packet.revision);
     }
 
     private static Component readComponent(FriendlyByteBuf buf) {

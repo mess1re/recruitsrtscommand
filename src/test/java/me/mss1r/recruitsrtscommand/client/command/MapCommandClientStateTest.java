@@ -82,7 +82,7 @@ class MapCommandClientStateTest {
         MapCommandClientState.previewMove(world, a, false, 0);
         MapCommandClientState.previewMove(world, b, true, 10);
         var first = new CommandOrderRoute(squad, world, BlockPos.ZERO, List.of(a.above(64)));
-        MapCommandClientState.updateRoutes(List.of(first), 100);
+        MapCommandClientState.updateRoutes(List.of(first), 0);
         assertEquals(List.of(a, b), MapCommandClientState.routesIn(world).get(0).waypoints());
 
         var full = new CommandOrderRoute(squad, world, BlockPos.ZERO, List.of(a.above(64), b.above(65)));
@@ -105,10 +105,10 @@ class MapCommandClientStateTest {
         assertEquals(List.of(first), MapCommandClientState.routesIn(world));
         MapCommandClientState.previewMove(world, b, true, 20);
         MapCommandClientState.previewMove(world, a, true, 30);
-        MapCommandClientState.updateRoutes(List.of(first), 40);
+        MapCommandClientState.updateRoutes(List.of(first), 10);
         assertEquals(List.of(a.above(64), b, a), MapCommandClientState.routesIn(world).get(0).waypoints());
         var home = new CommandOrderRoute(squad, world, a, List.of(b, a));
-        MapCommandClientState.updateRoutes(List.of(home), 50);
+        MapCommandClientState.updateRoutes(List.of(home), 30);
         assertEquals(List.of(home), MapCommandClientState.routesIn(world));
         MapCommandClientState.previewMove(world, BlockPos.ZERO, false, 60);
         assertEquals(List.of(BlockPos.ZERO), MapCommandClientState.routesIn(world).get(0).waypoints());
@@ -127,7 +127,7 @@ class MapCommandClientStateTest {
         assertEquals(2, routes.size());
         assertTrue(routes.contains(new CommandOrderRoute(List.of(crewId), world, BlockPos.ZERO, List.of(a, b))));
         assertTrue(routes.contains(new CommandOrderRoute(List.of(owner), world, BlockPos.ZERO, List.of(a))));
-        MapCommandClientState.updateRoutes(List.of(route), 2100);
+        MapCommandClientState.updateRoutes(List.of(route), 50);
         assertEquals(List.of(route), MapCommandClientState.routesIn(world));
     }
 

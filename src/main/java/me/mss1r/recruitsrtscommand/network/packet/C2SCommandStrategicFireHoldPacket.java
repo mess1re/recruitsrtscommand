@@ -1,5 +1,6 @@
 package me.mss1r.recruitsrtscommand.network.packet;
 
+import me.mss1r.recruitsrtscommand.network.RecruitsRTSCommandNetwork;
 import me.mss1r.recruitsrtscommand.common.command.MapCommandOrderService;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,6 +18,9 @@ public record C2SCommandStrategicFireHoldPacket(UUID selectionId, java.util.List
     }
 
     public static void handle(C2SCommandStrategicFireHoldPacket packet, ServerPlayer player) {
-        MapCommandOrderService.INSTANCE.submitStrategicFireHoldOrder(player, packet.selectionId, packet.members);
+        var accepted = MapCommandOrderService.INSTANCE.submitStrategicFireHoldOrder(player, packet.selectionId, packet.members);
+        if (!accepted.isEmpty()) {
+            RecruitsRTSCommandNetwork.sendFireZone(player, new S2CFireZonePacket(accepted, null));
+        }
     }
 }

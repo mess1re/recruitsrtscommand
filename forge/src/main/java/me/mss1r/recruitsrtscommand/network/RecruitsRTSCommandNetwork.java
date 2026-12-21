@@ -4,6 +4,7 @@ import me.mss1r.recruitsrtscommand.RecruitsRTSCommand;
 import me.mss1r.recruitsrtscommand.client.command.ClientCommandPacketHandler;
 import me.mss1r.recruitsrtscommand.common.command.CommandGroupSnapshot;
 import me.mss1r.recruitsrtscommand.network.packet.S2CCommandMapSnapshotsPacket;
+import me.mss1r.recruitsrtscommand.network.packet.S2CFireZonePacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,12 +30,19 @@ public final class RecruitsRTSCommandNetwork {
     public static void init() {
         int id = 0;
         for (var type : CommandType.ALL) register(id++, type);
+        CHANNEL.registerMessage(id++, S2CFireZonePacket.class, S2CFireZonePacket::encode, S2CFireZonePacket::decode,
+                (packet, supplier) -> {
+                    var context = supplier.get();
+                    context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                            () -> () -> ClientCommandPacketHandler.handleFireZone(packet)));
+                    context.setPacketHandled(true);
+                }, java.util.Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(id, S2CCommandMapSnapshotsPacket.class,
                 S2CCommandMapSnapshotsPacket::encode, S2CCommandMapSnapshotsPacket::decode, (packet, supplier) -> {
                     var context = supplier.get();
                     context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                             () -> () -> ClientCommandPacketHandler.handleSnapshots(
-                                    packet.snapshots(), packet.routes(), packet.objects())));
+                                    packet.snapshots(), packet.routes(), packet.objects(), packet.revision())));
                     context.setPacketHandled(true);
                 }, java.util.Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
@@ -54,12 +62,18 @@ public final class RecruitsRTSCommandNetwork {
 
     public static void sendSnapshots(ServerPlayer player, List<CommandGroupSnapshot> snapshots,
                                      List<me.mss1r.recruitsrtscommand.common.command.CommandOrderRoute> routes,
-                                     List<me.mss1r.recruitsrtscommand.api.MapObjectSnapshot> objects) {
+                                     List<me.mss1r.recruitsrtscommand.api.MapObjectSnapshot> objects, long revision) {
         if (player == null || player.connection == null || !CHANNEL.isRemotePresent(player.connection.connection)) {
             return;
         }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                new S2CCommandMapSnapshotsPacket(snapshots, routes, objects));
+                new S2CCommandMapSnapshotsPacket(snapshots, routes, objects, revision));
+    }
+
+    public static void sendFireZone(ServerPlayer player, S2CFireZonePacket packet) {
+        if (player.connection != null && CHANNEL.isRemotePresent(player.connection.connection)) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        }
     }
 
     public static boolean canSendToServer() {
